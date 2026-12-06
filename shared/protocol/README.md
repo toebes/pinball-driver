@@ -314,8 +314,11 @@ big-endian byte order. The length field excludes itself.
    Each node forwards the frame. A node with a matching successful validation
    waits for USART transmission complete before writing its pending record and
    rebooting. The commit has no reply. The coordinator waits for the nodes to
-   reboot, reassigns addresses with a single SET_ADDRESS starting at node 1,
-   and checks the running version at each address.
+   reboot, then runs [physical enumeration](#physical-enumeration) using
+   CMD_ENUMERATE (7). It requires a complete capability-check lap before
+   sending the address-assignment pass. If enumeration fails, the coordinator
+   reports the failure. Once assignment succeeds, it checks the running
+   version at each of the four addresses.
 
 The image CRC is CRC-32/ISO-HDLC over the exact image bytes, excluding any
 flash-page padding. The check value for ASCII `123456789` is `0xCBF43926`.
