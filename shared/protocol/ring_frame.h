@@ -15,6 +15,8 @@ enum {
     RING_IDLE = 0,
     RING_IDLE_FRAME_SIZE = 5,
     RING_SET_ADDRESS = 1,
+    RING_ENUMERATE = 7,
+    RING_ENUMERATE_CHECK = 0x80,
     RING_NODE_CONFIG = 2,
     RING_ADDRESS_FRAME_SIZE = 6,
     RING_TTL = 5,
@@ -89,6 +91,29 @@ static inline void ring_build_port_type(uint8_t *frame, uint8_t source,
     frame[3] = index;
     frame[4] = type;
     ring_write_crc(frame, RING_PORT_TYPE_FRAME_SIZE);
+}
+
+/* A complete lap returns the next address and one remaining hop. */
+static inline void ring_build_enumeration(uint8_t *frame, uint8_t mode)
+{
+    ring_build_address_frame(frame, RING_COORDINATOR, RING_MULTICAST,
+                             RING_ENUMERATE, mode | RING_NODE_1);
+    frame[2] = (RING_TTL << 4) | RING_ENUMERATE;
+    ring_write_crc(frame, RING_ADDRESS_FRAME_SIZE);
+}
+
+static inline int ring_advance_enumeration(uint8_t *frame)
+{
+    const uint8_t ttl = frame[2] >> 4;
+    const uint8_t address = frame[3] & 0x7fU;
+    if (ttl <= 1U || ttl > RING_TTL || address != RING_TTL - ttl + RING_NODE_1 ||
+        address > RING_NODE_COUNT) {
+        return 0;
+    }
+    frame[2] -= 1U << 4;
+    ++frame[3];
+    ring_write_crc(frame, RING_ADDRESS_FRAME_SIZE);
+    return 1;
 }
 
 static inline void ring_build_set_led(uint8_t *frame, uint8_t destination, uint8_t index,

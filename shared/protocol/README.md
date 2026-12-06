@@ -27,7 +27,7 @@ A node validates the frame before acting on it. For unicast, a node consumes fra
 | 4 | `CMD_SET_LED_COLOR` | Implemented |
 | 5 | `CMD_MONITOR_SENSOR` | Implemented |
 | 6 | `CMD_SET_SERVO_POSITION` | Implemented. Position feedback pending. |
-| 7 | Unused | Unused |
+| 7 | `CMD_ENUMERATE` | Implemented |
 | 8 | Unused | Unused |
 | 9 | Unused | Unused |
 | 10 | `CMD_FIRMWARE_START` | Implemented |
@@ -263,6 +263,22 @@ the saved position.
 | 4 | VV | Position to set servo to (signed byte -128-127) |
 | 5 | XX | CRC-HI Byte |
 | 6 | XX | CRC-LO Byte |
+
+## Physical enumeration
+
+Command 7 uses destination 14 and an initial TTL of one more than the
+configured node count. Its one-byte payload starts at 1. Each node checks
+that the payload address matches the position implied by the TTL, increments
+the address, decrements the TTL, and forwards the frame with a new CRC-16.
+In the capability check, the coordinator sets payload bit 7. Every node
+forwards the check without changing its address. A complete lap returns with
+TTL 1 and the next address in the payload.
+
+After a successful check, the coordinator repeats the pass with bit 7 clear.
+The nodes then adopt their physical addresses regardless of previous
+assignments and reply with NODE_CONFIG. Command 1 retains its original
+behavior for an unassigned node. Older firmware forwards command 7 without
+incrementing the payload, so a mixed ring cannot pass the capability check.
 
 ## Firmware update
 

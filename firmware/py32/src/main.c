@@ -410,6 +410,13 @@ static void send_led_debug(uint8_t index, uint32_t grb)
     send_ring_frame(frame, count);
 }
 
+static void report_ring_address(uint8_t origin)
+{
+    uint8_t reply[RING_ADDRESS_FRAME_SIZE];
+    ring_build_address_frame(reply, node_address, origin, RING_NODE_CONFIG, 0);
+    send_ring_frame(reply, sizeof reply);
+}
+
 static void assign_ring_address(uint8_t origin, uint8_t address_byte)
 {
     const uint8_t address = address_byte & 0x0FU;
@@ -426,9 +433,7 @@ static void assign_ring_address(uint8_t origin, uint8_t address_byte)
         send_ring_frame(frame, sizeof frame);
     }
 
-    /* The Node_Config payload is reserved and currently sent as zero. */
-    ring_build_address_frame(frame, node_address, origin, RING_NODE_CONFIG, 0);
-    send_ring_frame(frame, sizeof frame);
+    report_ring_address(origin);
 }
 
 #if PINBALL_UPDATE_ENABLED
@@ -636,7 +641,17 @@ static void handle_ring_frame(bool led_timing_ok)
     if (origin != node_address && expected_crc == ring_crc16(frame, count - 2)) {
         last_message_ms = uptime_ms;
         ports_idle = false;
-        if (destination == node_address) {
+        if (origin == RING_COORDINATOR && destination == RING_MULTICAST &&
+            command == RING_ENUMERATE && count == RING_ADDRESS_FRAME_SIZE) {
+            const uint8_t step = frame[3];
+            if (ring_advance_enumeration(frame)) {
+                send_ring_frame(frame, count);
+                if (!(step & RING_ENUMERATE_CHECK)) {
+                    node_address = step;
+                    report_ring_address(origin);
+                }
+            }
+        } else if (destination == node_address) {
             if (node_address == RING_UNASSIGNED && command == RING_SET_ADDRESS &&
                 count == RING_ADDRESS_FRAME_SIZE) {
                 assign_ring_address(origin, frame[3]);

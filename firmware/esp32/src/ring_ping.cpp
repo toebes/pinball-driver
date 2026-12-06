@@ -38,8 +38,16 @@ size_t config_rx_size;
 uint32_t last_rx_ms;
 bool discard_rx;
 
+enum class Enumeration { Idle, Check, Assign, Done, Failed };
+Enumeration enumeration = Enumeration::Idle;
+uint32_t enumeration_deadline;
+constexpr uint32_t enumeration_timeout_ms = 750;
+
 bool send_ring_frame(const uint8_t *frame, size_t size)
 {
+    if (enumeration != Enumeration::Idle && (frame[2] & 0x0fU) != RING_ENUMERATE) {
+        return false;
+    }
     if (Serial1.write(frame, size) != size) {
         return false;
     }
@@ -67,6 +75,29 @@ void log_ring_tx(const uint8_t *frame, size_t size)
         Serial.printf(" %02X", static_cast<unsigned>(frame[i]));
     }
     Serial.println();
+}
+
+void send_enumeration(Enumeration step)
+{
+    uint8_t frame[RING_ADDRESS_FRAME_SIZE];
+    ring_build_enumeration(frame, step == Enumeration::Check ? RING_ENUMERATE_CHECK : 0);
+    enumeration = send_ring_frame(frame, sizeof frame) ? step : Enumeration::Failed;
+    enumeration_deadline = millis() + enumeration_timeout_ms;
+}
+
+void handle_enumeration_echo(const uint8_t *frame, size_t size)
+{
+    if ((enumeration != Enumeration::Check && enumeration != Enumeration::Assign) ||
+        size != RING_ADDRESS_FRAME_SIZE || frame[1] != RING_MULTICAST ||
+        frame[2] != ((1U << 4) | RING_ENUMERATE)) {
+        return;
+    }
+    const uint8_t next = RING_NODE_1 + RING_NODE_COUNT;
+    if (enumeration == Enumeration::Check && frame[3] == (RING_ENUMERATE_CHECK | next)) {
+        send_enumeration(Enumeration::Assign);
+    } else if (enumeration == Enumeration::Assign && frame[3] == next) {
+        enumeration = Enumeration::Done;
+    }
 }
 
 void query_port_type(lv_event_t *);
@@ -155,7 +186,7 @@ void send_next_chunk()
 
 void start_update(lv_event_t *)
 {
-    if (update_step != UpdateStep::Idle) {
+    if (update_step != UpdateStep::Idle || enumeration != Enumeration::Idle) {
         return;
     }
     if (monitoring) {
@@ -232,27 +263,19 @@ void handle_update_reply(uint8_t origin, uint8_t command, const uint8_t *payload
             deadline = millis() + update_boot_wait_ms;
             lv_label_set_text(status_label, "Installing firmware and rebooting all nodes...");
         }
-    } else if (update_step == UpdateStep::Address && command == RING_NODE_CONFIG && length == 1 &&
-               all_nodes_replied(origin)) {
-        update_step = UpdateStep::Verify;
-        update_node = RING_NODE_1;
-        request_version();
     }
 }
 
 void poll_update()
 {
-    if (update_step == UpdateStep::Idle || static_cast<int32_t>(millis() - deadline) < 0) {
+    if (update_step == UpdateStep::Idle || update_step == UpdateStep::Address ||
+        static_cast<int32_t>(millis() - deadline) < 0) {
         return;
     }
     if (update_step == UpdateStep::BootWait) {
         update_step = UpdateStep::Address;
-        update_replies = 0;
-        const uint8_t first_address = RING_NODE_1;
-        if (transmit_update(RING_UNASSIGNED, RING_SET_ADDRESS, &first_address, 1,
-                            RING_ASSIGNMENT_TTL)) {
-            lv_label_set_text(status_label, "Reassigning all node addresses...");
-        }
+        send_enumeration(Enumeration::Check);
+        lv_label_set_text(status_label, "Reassigning all node addresses...");
     } else if ((update_step == UpdateStep::Start || update_step == UpdateStep::Verify) &&
                retries < 2) {
         ++retries;
@@ -260,13 +283,40 @@ void poll_update()
             finish_update("Firmware update UART send failed");
         }
         deadline = millis() + update_timeout_ms;
-    } else if (update_step == UpdateStep::Address || update_step == UpdateStep::Verify) {
+    } else if (update_step == UpdateStep::Verify) {
         finish_update("Timed out confirming installed firmware");
     } else {
         finish_update("Firmware update timed out before installation");
     }
 }
 #endif
+
+void poll_enumeration()
+{
+    if (enumeration == Enumeration::Idle ||
+        ((enumeration == Enumeration::Check || enumeration == Enumeration::Assign) &&
+         static_cast<int32_t>(millis() - enumeration_deadline) < 0)) {
+        return;
+    }
+    const bool done = enumeration == Enumeration::Done;
+    enumeration = Enumeration::Idle;
+#if PINBALL_HAS_UPDATE_IMAGE
+    if (update_step == UpdateStep::Address) {
+        if (done) {
+            update_step = UpdateStep::Verify;
+            update_node = RING_NODE_1;
+            request_version();
+        } else {
+            finish_update("Could not enumerate updated nodes");
+        }
+        return;
+    }
+#endif
+    lv_label_set_text(status_label, done ? "All node addresses assigned" : "Ring enumeration failed");
+    if (done) {
+        query_port_type(nullptr);
+    }
+}
 
 void start_address_assignment(lv_event_t *)
 {
@@ -279,14 +329,9 @@ void start_address_assignment(lv_event_t *)
         lv_label_set_text(status_label, "Stop monitoring before assigning addresses");
         return;
     }
-    uint8_t frame[RING_ADDRESS_FRAME_SIZE];
-    ring_build_address_frame(frame, RING_COORDINATOR, RING_UNASSIGNED,
-                             RING_SET_ADDRESS, RING_NODE_1);
-    if (send_ring_frame(frame, sizeof frame)) {
-        log_ring_tx(frame, sizeof frame);
-        lv_label_set_text(status_label, "Address assignment sent");
-    } else {
-        lv_label_set_text(status_label, "UART send failed");
+    if (enumeration == Enumeration::Idle) {
+        lv_label_set_text(status_label, "Checking ring before assigning addresses...");
+        send_enumeration(Enumeration::Check);
     }
 }
 
@@ -590,6 +635,9 @@ void led_control_screen_poll()
         const uint8_t command = config_rx[2] & 0x0FU;
         const uint16_t crc = (static_cast<uint16_t>(config_rx[config_rx_size - 2]) << 8) |
                              config_rx[config_rx_size - 1];
+        if (origin == RING_COORDINATOR && crc == ring_crc16(config_rx, config_rx_size - 2)) {
+            handle_enumeration_echo(config_rx, config_rx_size);
+        }
         if (origin != RING_COORDINATOR) {
             if (crc != ring_crc16(config_rx, config_rx_size - 2)) {
                 discard_rx = true;
@@ -608,16 +656,6 @@ void led_control_screen_poll()
                 Serial.println();
             } else if (dest == RING_COORDINATOR && command == RING_NODE_CONFIG &&
                        origin <= RING_LAST_UNICAST && config_rx_size == RING_ADDRESS_FRAME_SIZE) {
-#if PINBALL_HAS_UPDATE_IMAGE
-                if (update_step == UpdateStep::Idle)
-#endif
-                {
-                    lv_label_set_text_fmt(status_label, "Node %u assigned",
-                                          static_cast<unsigned>(origin));
-                    if (origin == selected_node()) {
-                        query_port_type(nullptr);
-                    }
-                }
                 Serial.printf("Node %u config: %02X\n", static_cast<unsigned>(origin),
                               static_cast<unsigned>(config_rx[3]));
             }
@@ -631,6 +669,10 @@ void led_control_screen_poll()
         }
 #endif
         config_rx_size = 0;
+    }
+    poll_enumeration();
+    if (enumeration != Enumeration::Idle) {
+        return;
     }
 #if PINBALL_HAS_UPDATE_IMAGE
     poll_update();

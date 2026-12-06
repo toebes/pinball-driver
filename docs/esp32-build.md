@@ -36,3 +36,8 @@ and checks each firmware version after reboot.
 For the initial V0.9 rollout, provision every V0.8 node using SWD or build the
 coordinator from tag `0.8` with the V0.9 PY32 image for a one-node-at-a-time
 unicast update. Subsequent upgrades can use multicast once all nodes support it.
+
+For nodes on V0.9, use the V0.9 coordinator to assign addresses if needed.
+Then keep the nodes powered while switching to the newer coordinator. It can
+use the V0.9 multicast update protocol to install the new image. Once the
+nodes reboot, it uses checked physical enumeration to assign their addresses.
