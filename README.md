@@ -8,6 +8,8 @@ The ESP32 touchscreen assigns addresses, sends RGB commands to a selected node a
 
 See the [PY32 build](docs/py32-build.md), [ESP32 build](docs/esp32-build.md), and [ring protocol](shared/protocol/README.md).
 
+Track remaining mechanical, wiring, software, and game-design work in the [completion punch list](docs/completion-punchlist.md).
+
 No Puya or Espressif SDK files are included. Obtain and verify the official device support files and their redistribution terms before adding them. Do not substitute startup code, memory maps, or peripheral headers from a different chip.
 
 ## Layout
