@@ -26,6 +26,9 @@ Check items off as they are completed or verified on the assembled machine. Some
 
 ## General Software
 
+- [ ] Verify Wi-Fi setup, remembered credentials, startup reconnection, and the ESP32-hosted editor on the installed display. Check ring/touch responsiveness while browsing and measure runtime free heap. See [Wi-Fi and editor hosting](wifi-editor.md).
+- [ ] Update the remaining ESP32/PY32 set to application 1.6. The first set was reported updated by the user; saving and power-cycle testing its Hall calibration remains a separate check.
+- [ ] **Current priority: cardstock game screen and saved Hall calibration.** Boot into the landscape `starwars_1_proof` game screen; align score, games and ball windows with the printed cutouts; add 2x Bonus and Shoot Again windows. Hold SETUP for three seconds to enter configuration, and use Exit to return. Save each node's six Hall baselines to flash with command 8; verify restart with a ball resting on a sensor. Implementation/build checks do not replace display, cardstock-fit and power-cycle acceptance checks. See [screen layout and calibration](game-screen.md).
 - [ ] Finish and tune Hall sensor baseline calibration, sensitivity, hysteresis, debounce, and rearming using actual balls and the spinner.
 - [ ] Verify every required LED, sensor, and servo port type on the installed hardware. Calibrate servo travel and position feedback where used.
 - [ ] Verify ring enumeration, sensor event reporting, packet forwarding, and idle keepalives with the complete machine connected.
@@ -34,6 +37,7 @@ Check items off as they are completed or verified on the assembled machine. Some
 - [ ] Prepare and verify versioned factory-programming images containing the correct resident bootloader and relocated application; document the correct programming address and distinguish these from application-only update images.
 - [ ] Complete the ESP32 game loader and execution engine so exported game JSON can run on the machine, receive sensor events, and drive the mapped LEDs and servos.
 - [ ] Provide the touchscreen game UI for score, credits, ball number, bonus, bonus multiplier, end-of-game match, and Start Game, with useful diagnostics.
+- [ ] Verify automatic startup address assignment, START/Shoot Again switching, and the two-second last-score/high-score display cycle on hardware; connect START and game-over hooks to the game engine.
 - [ ] Run repeated complete games and extended operation tests to find missed inputs, false triggers, communication failures, and unexpected resets.
 - [ ] Keep wiring notes, protocol commands, build instructions, programming instructions, and firmware version information current.
 - [ ] Publish a known-good release with matching software, firmware binaries, game JSON, and setup instructions after final verification.

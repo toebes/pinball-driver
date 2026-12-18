@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string] $DemoArduinoRoot,
-    [string] $Py32Build
+    [string] $Py32Build,
+    [switch] $PreserveUpdateImage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,8 +41,20 @@ if (!$source.Contains('  led_control_screen_poll();')) {
 # Keep touch input active while suppressing the vendor demo's coordinate trace.
 $source = $source -replace '(?m)^[ \t]*Serial\.(?:print\(\s*"Data [xy] "\s*\)|println\(\s*data->point\.[xy]\s*\));\r?\n', ''
 
-Copy-Item -LiteralPath $lvConfig -Destination (Join-Path $libraries 'lv_conf.h') -Force
+$installedConfig = Join-Path $libraries 'lv_conf.h'
+$fontConfig = [IO.File]::ReadAllText($lvConfig)
+foreach ($size in @(14, 24, 40)) {
+    $fontConfig = $fontConfig -replace "(#define\s+LV_FONT_MONTSERRAT_$size\s+)0", '${1}1'
+}
+if (!(Test-Path -LiteralPath $installedConfig) -or
+    [IO.File]::ReadAllText($installedConfig) -cne $fontConfig) {
+    [IO.File]::WriteAllText($installedConfig, $fontConfig)
+}
 Copy-Item -LiteralPath (Join-Path $project 'firmware/esp32/src/ring_ping.cpp') -Destination $sketch -Force
+foreach ($name in @('game_screen.cpp', 'game_screen.h', 'starwars_1_artwork.c',
+    'wifi_setup.cpp', 'wifi_setup.h', 'wifi_settings.h', 'web_assets.cpp', 'web_assets.h')) {
+    Copy-Item -LiteralPath (Join-Path $project "firmware/esp32/src/$name") -Destination $sketch -Force
+}
 Copy-Item -LiteralPath (Join-Path $project 'shared/protocol/ring_frame.h') -Destination $sketch -Force
 Copy-Item -LiteralPath (Join-Path $project 'shared/protocol/firmware_update.h') -Destination $sketch -Force
 
@@ -75,7 +88,7 @@ if ($Py32Build) {
     }
     $lines.Add('};')
     [IO.File]::WriteAllLines($imageHeader, $lines)
-} else {
+} elseif (!$PreserveUpdateImage -or !(Test-Path -LiteralPath $imageHeader -PathType Leaf)) {
     [IO.File]::WriteAllText($imageHeader, '#define PINBALL_HAS_UPDATE_IMAGE 0')
 }
 

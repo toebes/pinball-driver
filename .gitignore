@@ -54,3 +54,6 @@ Desktop.ini
 
 # Local vendor tools
 .local/
+
+# npm command wrappers need no installed dependencies
+node_modules/

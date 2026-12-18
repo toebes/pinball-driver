@@ -19,7 +19,12 @@ extern void sk6812_send_frame(volatile uint32_t *bsrr, uint32_t set_mask,
 
 /* Inspect this counter in the debugger. */
 volatile uint32_t heartbeat_count;
-enum { HALL_PORT_COUNT = 6, HALL_BASELINE_SAMPLES = 8 };
+enum {
+    HALL_PORT_COUNT = 6,
+    HALL_BASELINE_SAMPLES = 8,
+    HALL_DETECT_COUNTS = 32,
+    HALL_RELEASE_COUNTS = 16
+};
 enum { PORT_IDLE_TIMEOUT_MS = 1000, PORT_IDLE_STEP_MS = 500 };
 enum { SERVO_FRAME_US = 20000, SERVO_CENTER_US = 1500, SERVO_SPAN_US = 500 };
 volatile uint16_t hall_adc_raw[HALL_PORT_COUNT];
@@ -238,11 +243,10 @@ static void track_hall_sample(size_t port, uint16_t sample)
     const uint32_t baseline = hall_baseline[port];
     const uint32_t deviation = sample >= baseline ? sample - baseline : baseline - sample;
     if (hall_ball_present[port]) {
-        /* Clear once the reading returns within 5% of baseline. */
-        if (deviation * 20U <= baseline) {
+        if (deviation <= HALL_RELEASE_COUNTS) {
             hall_ball_present[port] = false;
         }
-    } else if (baseline != 0U && deviation * 20U > baseline) {
+    } else if (baseline != 0U && deviation >= HALL_DETECT_COUNTS) {
         hall_ball_present[port] = true;
     }
 }
@@ -515,6 +519,68 @@ static void restore_port_settings(void)
     }
 }
 
+/* Separate journal: firmware updates and existing V1 port records stay intact. */
+typedef struct {
+    uint32_t magic;
+    uint32_t sequence;
+    uint16_t baseline[HALL_PORT_COUNT];
+    uint16_t detect;
+    uint16_t release;
+    uint32_t crc;
+} hall_settings_t;
+
+_Static_assert(sizeof(hall_settings_t) == 28U, "Unexpected Hall record layout");
+_Static_assert(HALL_SETTINGS_BASE >= PORT_SETTINGS_BASE + 256U &&
+               HALL_SETTINGS_BASE + 256U <= 0x08006000U, "Hall journal overlaps flash slots");
+static uint32_t hall_settings_sequence;
+
+static bool hall_settings_valid(const hall_settings_t *record)
+{
+    if (record->magic != 0x48414C31U || record->detect != HALL_DETECT_COUNTS ||
+        record->release != HALL_RELEASE_COUNTS || record->crc !=
+        firmware_crc32((const uint8_t *)record, offsetof(hall_settings_t, crc))) {
+        return false;
+    }
+    return true;
+}
+
+static void restore_hall_settings(void)
+{
+    const hall_settings_t *latest = NULL;
+    for (uint32_t page = HALL_SETTINGS_BASE; page < HALL_SETTINGS_BASE + 256U; page += 128U) {
+        const hall_settings_t *record = (const hall_settings_t *)page;
+        if (hall_settings_valid(record) && (latest == NULL ||
+            record->sequence - latest->sequence < UINT32_MAX / 2U)) {
+            latest = record;
+        }
+    }
+    if (latest != NULL) {
+        memcpy((void *)hall_baseline, latest->baseline, sizeof hall_baseline);
+        memset((void *)hall_baseline_ready, true, sizeof hall_baseline_ready);
+        hall_settings_sequence = latest->sequence;
+    }
+}
+
+static uint8_t save_hall_settings(void)
+{
+    hall_settings_t record = { .magic = 0x48414C31U,
+        .sequence = hall_settings_sequence + 1U,
+        .detect = HALL_DETECT_COUNTS, .release = HALL_RELEASE_COUNTS };
+    for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
+        if (!hall_baseline_ready[i]) {
+            return RING_HALL_NOT_READY;
+        }
+        record.baseline[i] = hall_baseline[i];
+    }
+    record.crc = firmware_crc32((const uint8_t *)&record, offsetof(hall_settings_t, crc));
+    const uint32_t page = HALL_SETTINGS_BASE + (hall_settings_sequence & 1U) * 128U;
+    if (!write_update_page(page, &record, sizeof record)) {
+        return RING_HALL_WRITE_FAILED;
+    }
+    hall_settings_sequence = record.sequence;
+    return RING_HALL_SAVED;
+}
+
 static bool save_port_type(uint8_t port, uint8_t type)
 {
     port_settings_t settings = { .magic = PORT_SETTINGS_MAGIC,
@@ -678,9 +744,10 @@ static void handle_ring_frame(bool led_timing_ok)
                        command == RING_SET_SERVO_POSITION &&
                        count == RING_SERVO_POSITION_FRAME_SIZE &&
                        frame[3] < RING_LED_COUNT && port_is_servo(frame[3])) {
-                const int position = frame[4] < 128U ? frame[4] : (int)frame[4] - 256;
-                servo_pulse_us[frame[3]] = SERVO_CENTER_US +
-                    position * SERVO_SPAN_US / (position < 0 ? 128 : 127);
+                const bool negative = frame[4] >= 128U;
+                const uint32_t magnitude = negative ? 256U - frame[4] : frame[4];
+                const uint32_t span = magnitude * SERVO_SPAN_US / (negative ? 128U : 127U);
+                servo_pulse_us[frame[3]] = negative ? SERVO_CENTER_US - span : SERVO_CENTER_US + span;
             } else if (node_address != RING_UNASSIGNED && led_timing_ok &&
                        command == RING_SET_LED && count == RING_LED_FRAME_SIZE &&
                        frame[3] < RING_LED_COUNT && !port_is_servo(frame[3])) {
@@ -695,6 +762,13 @@ static void handle_ring_frame(bool led_timing_ok)
                        frame[3] < HALL_PORT_COUNT && frame[4] <= 1U) {
                 configure_sensor_monitor(frame[3], frame[4]);
 #if PINBALL_UPDATE_ENABLED
+            } else if (node_address != RING_UNASSIGNED && origin == RING_COORDINATOR &&
+                       command == RING_SAVE_HALL && count == RING_SAVE_HALL_FRAME_SIZE &&
+                       frame[3] == RING_HALL_SAVE_REQUEST) {
+                uint8_t reply[RING_SAVE_HALL_FRAME_SIZE];
+                ring_build_address_frame(reply, node_address, origin, RING_SAVE_HALL,
+                                         save_hall_settings());
+                send_ring_frame(reply, sizeof reply);
             } else if (node_address != RING_UNASSIGNED && origin == RING_COORDINATOR &&
                        command == RING_FIRMWARE_START && count == 8U && frame[5] == 0U) {
                 start_firmware_update(frame + 3);
@@ -736,6 +810,7 @@ int main(void)
 {
 #if PINBALL_UPDATE_ENABLED
     restore_port_settings();
+    restore_hall_settings();
 #endif
     configure_node1_ports();
     SystemCoreClockUpdate();

@@ -73,7 +73,7 @@ target_link_options(py32_bootloader PRIVATE
 add_executable(py32_app ${app_sources} "${startup}" "${CMAKE_CURRENT_BINARY_DIR}/system_py32_app.c")
 configure_py32(py32_app "${CMAKE_CURRENT_BINARY_DIR}/py32-app.ld")
 # Keep the application within its 8 KiB slot with automatic Hall sampling enabled.
-target_compile_options(py32_app PRIVATE "$<$<COMPILE_LANGUAGE:C>:-flto>")
+target_compile_options(py32_app PRIVATE "$<$<COMPILE_LANGUAGE:C>:-flto;-Oz>")
 target_link_options(py32_app PRIVATE -flto)
 
 enable_flash(py32_bootloader)

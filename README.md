@@ -4,11 +4,19 @@ Firmware project for four Puya PY32F002B nodes and an ESP32 coordinator in a pin
 
 ## Project status
 
-The ESP32 touchscreen assigns addresses, sends RGB commands to a selected node and port, and displays Hall sensor readings. The full ring and one-node-at-a-time firmware updates have been verified on hardware. Version 0.4 was tested on the bench, where the Hall reading changed when a ball was present. Automatic ball detection sampling is disabled in the ring bench build. On-demand monitoring remains available for inputs within the ADC voltage range.
+The ESP32 boots into a cardstock-aligned game screen, assigns ring addresses automatically, and provides configuration for LEDs, Hall monitoring, servos, firmware updates and Wi-Fi. It serves the full Pinball Editor over the local network. The Wi-Fi connection and styled editor have been verified on a display. PY32 application 1.6 adds saved Hall calibration; the first board set has been updated, with calibration power-cycle checks and the other set still pending. The game JSON execution engine remains a separate completion item.
 
 See the [PY32 build](docs/py32-build.md), [ESP32 build](docs/esp32-build.md), and [ring protocol](shared/protocol/README.md).
 
 Track remaining mechanical, wiring, software, and game-design work in the [completion punch list](docs/completion-punchlist.md).
+
+The new [cardstock game screen and saved Hall calibration](docs/game-screen.md)
+are ready for hardware verification. The ESP32 starts in the landscape Star Wars
+game view; hold SETUP for three seconds to open configuration. PY32 application
+1.6 adds persistent Hall calibration through command 8.
+
+[Wi-Fi setup and the hosted editor](docs/wifi-editor.md) add saved network
+selection, startup reconnection, and a local web server serving Pinball Studio.
 
 No Puya or Espressif SDK files are included. Obtain and verify the official device support files and their redistribution terms before adding them. Do not substitute startup code, memory maps, or peripheral headers from a different chip.
 
@@ -39,3 +47,5 @@ The Windows 11 / VS Code environment uses:
 - VS Code C/C++, CMake Tools, and Cortex-Debug extensions
 
 See the [architecture notes](docs/architecture.md) for UART wiring and open decisions.
+
+With the local ESP32 toolchain set up, use `npm run esp32:flash` to build and flash the connected display, or `npm run esp32:build` to build only. See [ESP32 npm commands](docs/esp32-build.md#npm-commands) for port selection and serial monitoring.

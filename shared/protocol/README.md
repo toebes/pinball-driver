@@ -28,7 +28,7 @@ A node validates the frame before acting on it. For unicast, a node consumes fra
 | 5 | `CMD_MONITOR_SENSOR` | Implemented |
 | 6 | `CMD_SET_SERVO_POSITION` | Implemented. Position feedback pending. |
 | 7 | `CMD_ENUMERATE` | Implemented |
-| 8 | Unused | Unused |
+| 8 | `CMD_SAVE_HALL` | Implemented in application 1.6+ |
 | 9 | Unused | Unused |
 | 10 | `CMD_FIRMWARE_START` | Implemented |
 | 11 | `CMD_FIRMWARE_DATA` | Implemented |
@@ -36,6 +36,38 @@ A node validates the frame before acting on it. For unicast, a node consumes fra
 | 13 | `CMD_DEBUG` | Implemented |
 | 14 | Unused | Unused |
 | 15 | Unused | Unused |
+
+## Save Hall calibration (`CMD_SAVE_HALL`, 8)
+
+Application 1.6+ accepts this command from coordinator 0, addressed to one
+assigned node. It has one payload byte: `0` requests saving all six learned
+no-ball baselines and the current detection/release levels. It does not sample
+the current magnetic field as a replacement baseline.
+
+The addressed node replies to coordinator 0 using command 8, TTL 5, and one
+status byte: `1` means saved and verified, `2` means one or more baselines are
+not ready, and `3` means the flash write failed. The frame size is six bytes,
+including length and CRC. Other request payloads and multicast requests are not
+acted on. The coordinator waits up to 1.5 seconds for the selected node's reply;
+no reply is a timeout, never a successful save.
+
+The node alternates 128-byte pages at `0x08005200` and `0x08005280`, beyond the
+existing port-settings journal. Each 28-byte little-endian record contains:
+
+| Field | Bytes |
+| --- | ---: |
+| Magic `0x48414C31` (Hall record format 1) | 4 |
+| Sequence number | 4 |
+| Six unsigned ADC baselines, in port order | 12 |
+| Detection and release deviation, unsigned 16-bit each | 4 |
+| CRC-32 over the preceding 24 bytes | 4 |
+
+The newest valid record is restored before sampling, including across sequence
+wrap. Baselines are not relearned at boot when a compatible saved record exists.
+A CRC failure or interrupted write falls back to the other valid record;
+without one, the original eight-sample startup calibration runs. Records must
+match the firmware's current detection/release constants (32 / 16 ADC counts).
+Ring application updates preserve these pages; full chip erasure clears them.
 
 ## Address assignment (`CMD_SET_ADDRESS`)
 

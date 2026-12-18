@@ -1,0 +1,142 @@
+[
+  {
+    "path": "/assets/index-CUa49MqC.css",
+    "mime": "text/css",
+    "sha256": "6abd7b70f25b66ccb9724185b805a1445da4f30c29dfab75b3e6808baf7d5500",
+    "originalBytes": 14416,
+    "compressedBytes": 3891
+  },
+  {
+    "path": "/assets/index-k5CG9vcE.js",
+    "mime": "application/javascript",
+    "sha256": "e9208474ffc71e19a1e6cd690d54d56c1e50f941598d1354a1945f29c4ff605a",
+    "originalBytes": 743709,
+    "compressedBytes": 197892
+  },
+  {
+    "path": "/index.html",
+    "mime": "text/html; charset=utf-8",
+    "sha256": "bc46c3b3ad6a3a806fa34addc47fb64df38a2157115dedab0aa8297e4ee08bfb",
+    "originalBytes": 7527,
+    "compressedBytes": 2208
+  },
+  {
+    "path": "/media/1x1.gif",
+    "mime": "image/gif",
+    "sha256": "a1d88b2c952b790f5f23473c63ef99473327d02e11ebe174799ad912db08f629",
+    "originalBytes": 43,
+    "compressedBytes": 56
+  },
+  {
+    "path": "/media/click.mp3",
+    "mime": "audio/mpeg",
+    "sha256": "1048f2539ac47e4eaa4bd1688968c0d7b9956bd6fef507644ee5131924c6517c",
+    "originalBytes": 2304,
+    "compressedBytes": 1313
+  },
+  {
+    "path": "/media/delete-icon.svg",
+    "mime": "image/svg+xml",
+    "sha256": "3eee02b06f476ce746566808178543389e53cd4e9d7fd32b69e329eff4fc71ef",
+    "originalBytes": 315,
+    "compressedBytes": 228
+  },
+  {
+    "path": "/media/delete.mp3",
+    "mime": "audio/mpeg",
+    "sha256": "6ea0afab062cb3ba5409dc65d7a9fdf85d602b1870d231d80bdf3cc5b32432b6",
+    "originalBytes": 3123,
+    "compressedBytes": 2322
+  },
+  {
+    "path": "/media/disconnect.mp3",
+    "mime": "audio/mpeg",
+    "sha256": "849465a8968836ab5b24b68a7289ee76ca1a6a50ba87a295a32efe1e507e3451",
+    "originalBytes": 1586,
+    "compressedBytes": 890
+  },
+  {
+    "path": "/media/dropdown-arrow.svg",
+    "mime": "image/svg+xml",
+    "sha256": "bc3873b086b25a01c417cb3b5fe61fd7eef360b8f7c85c2c7f7b802a2626faf9",
+    "originalBytes": 569,
+    "compressedBytes": 346
+  },
+  {
+    "path": "/media/foldout-icon.svg",
+    "mime": "image/svg+xml",
+    "sha256": "0ac7478b56f5e5cc583c26710cb7ee5edcedb563cde65cd2385f4dd3e9e08c64",
+    "originalBytes": 150,
+    "compressedBytes": 145
+  },
+  {
+    "path": "/media/handclosed.cur",
+    "mime": "image/x-icon",
+    "sha256": "4a1637e16f33e1b02f96f699ada695edededfd089530372126d375ad9ed2f0a5",
+    "originalBytes": 326,
+    "compressedBytes": 123
+  },
+  {
+    "path": "/media/handdelete.cur",
+    "mime": "image/x-icon",
+    "sha256": "e53ef200d76fef617bd2e307a100d778834ad49784f80c1abc6da547e50b8040",
+    "originalBytes": 766,
+    "compressedBytes": 172
+  },
+  {
+    "path": "/media/handopen.cur",
+    "mime": "image/x-icon",
+    "sha256": "d2ec9a81d9a76b0f64b7168e5f05ee660ffb6ba7e35695caaf9851e6b01a04fd",
+    "originalBytes": 198,
+    "compressedBytes": 130
+  },
+  {
+    "path": "/media/pilcrow.png",
+    "mime": "image/png",
+    "sha256": "4e4aa37ce0c162b0239203e538a7ae8eee706554514ff611cfb3a94baaa66167",
+    "originalBytes": 1010,
+    "compressedBytes": 1033
+  },
+  {
+    "path": "/media/quote0.png",
+    "mime": "image/png",
+    "sha256": "a06f7a05d9c86851266e55357090d3af37ff24e116258c94d52c4f436c614c7c",
+    "originalBytes": 771,
+    "compressedBytes": 787
+  },
+  {
+    "path": "/media/quote1.png",
+    "mime": "image/png",
+    "sha256": "56c52fc75cf7d2926d7502aaa7e95efb46c229aa266306d932795325722aba35",
+    "originalBytes": 738,
+    "compressedBytes": 761
+  },
+  {
+    "path": "/media/resize-handle.svg",
+    "mime": "image/svg+xml",
+    "sha256": "c95d07b3fb3aaa088e6665061b01952e7ea9dda462b7032a85e095bf8a12855b",
+    "originalBytes": 218,
+    "compressedBytes": 168
+  },
+  {
+    "path": "/media/sprites.png",
+    "mime": "image/png",
+    "sha256": "6be49176dc8bef41c97958e02903c77c5e298b8dc26d2a09905851bfb73cc459",
+    "originalBytes": 2595,
+    "compressedBytes": 2593
+  },
+  {
+    "path": "/media/sprites.svg",
+    "mime": "image/svg+xml",
+    "sha256": "862de0ee081fa9baf504e673736d7446439c15246452258cab964a82566ef40f",
+    "originalBytes": 1775,
+    "compressedBytes": 656
+  },
+  {
+    "path": "/red-baron.game.json",
+    "mime": "application/json",
+    "sha256": "a8735f29eed79a9243fb8b1e38180601c2b8aea66165c4489fa5802f414b7cb5",
+    "originalBytes": 8908,
+    "compressedBytes": 1392
+  }
+]

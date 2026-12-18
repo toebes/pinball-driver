@@ -1,0 +1,15 @@
+{
+  "name": "pinball-driver-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "esp32:editor": "node tools/prepare-editor-assets.mjs",
+    "esp32:build": "node tools/esp32.mjs build",
+    "esp32:flash": "node tools/esp32.mjs flash",
+    "esp32:upload": "node tools/esp32.mjs upload",
+    "esp32:ports": "node tools/esp32.mjs ports",
+    "esp32:monitor": "node tools/esp32.mjs monitor",
+    "test:esp32-tools": "node --test tools/esp32.test.mjs"
+  }
+}

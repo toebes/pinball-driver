@@ -3,6 +3,8 @@
 #include "ring_frame.h"
 #include "firmware_update.h"
 #include "py32_update_image.h"
+#include "game_screen.h"
+#include "wifi_setup.h"
 
 namespace {
 constexpr size_t history_size = 5;
@@ -10,6 +12,8 @@ constexpr uint32_t idle_start_ms = 1000;
 constexpr uint32_t idle_period_ms = 500;
 uint32_t last_tx_ms;
 uint32_t idle_delay_ms = idle_start_ms;
+bool startup_assignment_pending;
+uint32_t startup_ms;
 lv_obj_t *node_selector;
 lv_obj_t *port_button;
 lv_obj_t *port_label;
@@ -27,6 +31,8 @@ uint8_t monitor_node;
 uint8_t monitor_port;
 uint8_t readings[history_size];
 size_t reading_count;
+uint8_t hall_save_node;
+uint32_t hall_save_started;
 
 uint8_t selected_node()
 {
@@ -68,13 +74,18 @@ void poll_idle()
     }
 }
 
-void log_ring_tx(const uint8_t *frame, size_t size)
+void log_ring_frame(const char *direction, const uint8_t *frame, size_t size)
 {
-    Serial.print("Ring TX:");
+    Serial.printf("Ring %s:", direction);
     for (size_t i = 0; i < size; ++i) {
         Serial.printf(" %02X", static_cast<unsigned>(frame[i]));
     }
     Serial.println();
+}
+
+void log_ring_tx(const uint8_t *frame, size_t size)
+{
+    log_ring_frame("TX", frame, size);
 }
 
 void send_enumeration(Enumeration step)
@@ -82,6 +93,9 @@ void send_enumeration(Enumeration step)
     uint8_t frame[RING_ADDRESS_FRAME_SIZE];
     ring_build_enumeration(frame, step == Enumeration::Check ? RING_ENUMERATE_CHECK : 0);
     enumeration = send_ring_frame(frame, sizeof frame) ? step : Enumeration::Failed;
+    if (enumeration != Enumeration::Failed) {
+        log_ring_tx(frame, sizeof frame);
+    }
     enumeration_deadline = millis() + enumeration_timeout_ms;
 }
 
@@ -111,6 +125,34 @@ constexpr uint16_t all_update_nodes = (1U << RING_NODE_COUNT) - 1U;
 UpdateStep update_step = UpdateStep::Idle;
 uint8_t update_node;
 uint16_t update_replies;
+uint16_t update_ready_nodes;
+uint16_t update_current_nodes;
+uint16_t update_newer_nodes;
+
+enum class UpdateStartResult { Ready, Current, Mixed, Newer, Declined };
+
+constexpr UpdateStartResult update_start_result(uint16_t ready, uint16_t current,
+                                               uint16_t newer)
+{
+    return (current | newer) == all_update_nodes ? UpdateStartResult::Current :
+           newer != 0 ? UpdateStartResult::Newer :
+           ready == all_update_nodes ? UpdateStartResult::Ready :
+           (ready | current) == all_update_nodes ? UpdateStartResult::Mixed :
+           UpdateStartResult::Declined;
+}
+
+static_assert(update_start_result(0, all_update_nodes, 0) == UpdateStartResult::Current,
+              "Already-current nodes must not be reported as declining");
+static_assert(update_start_result(0, 7, 8) == UpdateStartResult::Current,
+              "Equal or newer firmware needs no update");
+static_assert(update_start_result(all_update_nodes, 0, 0) == UpdateStartResult::Ready,
+              "Every node must accept before multicast staging");
+static_assert(update_start_result(7, 8, 0) == UpdateStartResult::Mixed &&
+              update_start_result(8, 7, 0) == UpdateStartResult::Mixed,
+              "Mixed versions must not start multicast staging");
+static_assert(update_start_result(7, 0, 8) == UpdateStartResult::Newer &&
+              update_start_result(7, 0, 0) == UpdateStartResult::Declined,
+              "A newer version and a genuine refusal are distinct");
 size_t image_offset;
 size_t chunk_size;
 uint32_t image_crc;
@@ -186,7 +228,7 @@ void send_next_chunk()
 
 void start_update(lv_event_t *)
 {
-    if (update_step != UpdateStep::Idle || enumeration != Enumeration::Idle) {
+    if (update_step != UpdateStep::Idle || enumeration != Enumeration::Idle || hall_save_node != 0) {
         return;
     }
     if (monitoring) {
@@ -194,6 +236,9 @@ void start_update(lv_event_t *)
         return;
     }
     update_node = RING_NODE_1;
+    update_ready_nodes = 0;
+    update_current_nodes = 0;
+    update_newer_nodes = 0;
     image_offset = 0;
     image_crc = firmware_crc32(py32_update_image, sizeof py32_update_image);
     update_step = UpdateStep::Start;
@@ -224,18 +269,44 @@ void handle_update_reply(uint8_t origin, uint8_t command, const uint8_t *payload
     if (origin < RING_NODE_1 || origin > last_update_node) {
         return;
     }
-    if (origin == update_node && command == RING_FIRMWARE_START && length == 3) {
+    if (command == RING_FIRMWARE_START && length == 3 &&
+        (update_step == UpdateStep::Idle || origin == update_node)) {
         Serial.printf("Node %u firmware %u.%u, update=%u\n", static_cast<unsigned>(origin),
                       static_cast<unsigned>(payload[0]), static_cast<unsigned>(payload[1]),
                       static_cast<unsigned>(payload[2]));
         if (update_step == UpdateStep::Start) {
-            if (payload[2] != 1U) {
-                finish_update("A node declined the firmware update");
-            } else if (update_node == last_update_node) {
-                send_next_chunk();
-            } else {
+            const uint16_t installed = (static_cast<uint16_t>(payload[0]) << 8) | payload[1];
+            const uint16_t available = (static_cast<uint16_t>(image_major) << 8) | image_minor;
+            const uint16_t node_bit = 1U << (origin - RING_NODE_1);
+            if (installed == available && payload[2] == 0) {
+                update_current_nodes |= node_bit;
+            } else if (installed > available && payload[2] == 0) {
+                update_newer_nodes |= node_bit;
+            } else if (installed < available && payload[2] == 1U) {
+                update_ready_nodes |= node_bit;
+            }
+            if (update_node != last_update_node) {
                 ++update_node;
                 request_version();
+            } else {
+                switch (update_start_result(update_ready_nodes, update_current_nodes,
+                                            update_newer_nodes)) {
+                case UpdateStartResult::Current:
+                    finish_update("All nodes were already up to date");
+                    break;
+                case UpdateStartResult::Ready:
+                    send_next_chunk();
+                    break;
+                case UpdateStartResult::Mixed:
+                    finish_update("Some nodes are up to date; use per-node upgrade for older nodes");
+                    break;
+                case UpdateStartResult::Newer:
+                    finish_update("A node has newer firmware; update cancelled");
+                    break;
+                case UpdateStartResult::Declined:
+                    finish_update("A node declined the firmware update");
+                    break;
+                }
             }
         } else if (update_step == UpdateStep::Verify) {
             const bool verified = payload[0] == image_major && payload[1] == image_minor &&
@@ -320,6 +391,10 @@ void poll_enumeration()
 
 void start_address_assignment(lv_event_t *)
 {
+    if (hall_save_node != 0) {
+        lv_label_set_text(status_label, "Wait for the Hall save to finish");
+        return;
+    }
 #if PINBALL_HAS_UPDATE_IMAGE
     if (update_step != UpdateStep::Idle) {
         return;
@@ -515,6 +590,30 @@ lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord
     }
     return button;
 }
+
+void save_hall_levels(lv_event_t *)
+{
+    if (hall_save_node != 0 || enumeration != Enumeration::Idle
+#if PINBALL_HAS_UPDATE_IMAGE
+        || update_step != UpdateStep::Idle
+#endif
+    ) {
+        lv_label_set_text(status_label, "Wait for the current ring operation to finish");
+        return;
+    }
+    const uint8_t node = selected_node();
+    uint8_t frame[RING_SAVE_HALL_FRAME_SIZE];
+    ring_build_address_frame(frame, RING_COORDINATOR, node, RING_SAVE_HALL,
+                             RING_HALL_SAVE_REQUEST);
+    if (!send_ring_frame(frame, sizeof frame)) {
+        lv_label_set_text(status_label, "UART send failed");
+        return;
+    }
+    log_ring_tx(frame, sizeof frame);
+    hall_save_node = node;
+    hall_save_started = millis();
+    lv_label_set_text_fmt(status_label, "Saving all six Hall baselines on node %u...", node);
+}
 }
 
 void led_control_screen_begin()
@@ -552,6 +651,7 @@ void led_control_screen_begin()
     lv_obj_set_size(port_type_selector, 229, 42);
     lv_obj_set_pos(port_type_selector, 44, 66);
     make_button(screen, "Set Port Type", 283, 66, 131, send_port_type);
+    make_button(screen, "Wi-Fi", 625, 66, 151, wifi_setup_show);
 
     lv_obj_t *led_title = lv_label_create(screen);
     lv_label_set_text(led_title, "LED Color");
@@ -578,6 +678,7 @@ void led_control_screen_begin()
     lv_label_set_text(hall_title, "Hall Effect Sensor");
     lv_obj_set_pos(hall_title, 425, 104);
     make_button(screen, "Start Monitoring", 425, 142, 192, toggle_monitor, &monitor_label);
+    make_button(screen, "Save Hall Levels", 625, 142, 151, save_hall_levels);
 
     lv_obj_t *history = lv_obj_create(screen);
     lv_obj_clear_flag(history, LV_OBJ_FLAG_SCROLLABLE);
@@ -599,17 +700,33 @@ void led_control_screen_begin()
     lv_obj_add_event_cb(servo_slider, refresh_servo_label, LV_EVENT_VALUE_CHANGED, nullptr);
     refresh_servo_label(nullptr);
     make_button(screen, "Set Servo", 425, 392, 140, send_servo_position);
+    make_button(screen, "Exit", 650, 392, 126, game_screen_show);
 
     status_label = lv_label_create(screen);
     lv_label_set_text(status_label, "Ready");
     lv_obj_align(status_label, LV_ALIGN_BOTTOM_MID, 0, -24);
     query_port_type(nullptr);
+    wifi_setup_begin(screen);
+    game_screen_begin(screen);
+    startup_ms = millis();
+    startup_assignment_pending = true;
 }
 
 void led_control_screen_poll()
 {
+    game_screen_poll();
+    wifi_setup_poll();
     if (status_label == nullptr) {
         return;
+    }
+    if (startup_assignment_pending && millis() - startup_ms >= 1000U) {
+        startup_assignment_pending = false;
+        start_address_assignment(nullptr);
+    }
+    if (hall_save_node != 0 && millis() - hall_save_started >= 1500U) {
+        lv_label_set_text_fmt(status_label, "Node %u Hall save timed out; requires firmware 1.6+",
+                              hall_save_node);
+        hall_save_node = 0;
     }
     if (millis() - last_rx_ms >= RING_IDLE_GAP_MS) {
         config_rx_size = 0;
@@ -633,6 +750,10 @@ void led_control_screen_poll()
         const uint8_t origin = config_rx[1] >> 4;
         const uint8_t dest = config_rx[1] & 0x0FU;
         const uint8_t command = config_rx[2] & 0x0FU;
+        if (command == RING_ENUMERATE &&
+            (enumeration == Enumeration::Check || enumeration == Enumeration::Assign)) {
+            log_ring_frame("RX", config_rx, config_rx_size);
+        }
         const uint16_t crc = (static_cast<uint16_t>(config_rx[config_rx_size - 2]) << 8) |
                              config_rx[config_rx_size - 1];
         if (origin == RING_COORDINATOR && crc == ring_crc16(config_rx, config_rx_size - 2)) {
@@ -646,6 +767,17 @@ void led_control_screen_poll()
                        origin == selected_node() && config_rx[3] == selected_port &&
                        config_rx[4] <= RING_PORT_SERVO_FEEDBACK) {
                 lv_dropdown_set_selected(port_type_selector, config_rx[4]);
+            } else if (dest == RING_COORDINATOR && command == RING_SAVE_HALL &&
+                       config_rx_size == RING_SAVE_HALL_FRAME_SIZE &&
+                       hall_save_node != 0 && origin == hall_save_node) {
+                const uint8_t result = config_rx[3];
+                lv_label_set_text_fmt(status_label, result == RING_HALL_SAVED
+                    ? "Node %u: Hall levels saved for all six ports"
+                    : result == RING_HALL_NOT_READY
+                    ? "Node %u: calibration not ready; wait and retry"
+                    : "Node %u: Hall flash save failed", origin);
+                Serial.printf("Node %u Hall save result: %u\n", origin, result);
+                hall_save_node = 0;
             } else if (dest == RING_COORDINATOR && command == RING_MONITOR_SENSOR &&
                        config_rx_size == RING_SENSOR_FRAME_SIZE) {
                 display_sensor_reading(origin, config_rx[3], config_rx[4]);
@@ -678,6 +810,24 @@ void led_control_screen_poll()
     poll_update();
     if (update_step != UpdateStep::Idle) {
         return;
+    }
+    const int diagnostic = Serial.read();
+    if (diagnostic >= '1' && diagnostic < '1' + RING_NODE_COUNT) {
+        // Version 0.0 cannot be newer than the installed firmware.
+        uint8_t frame[] = {7, static_cast<uint8_t>(diagnostic - '1' + RING_NODE_1),
+                           (RING_TTL << 4) | RING_FIRMWARE_START, 0, 0, 0, 0, 0};
+        ring_write_crc(frame, sizeof frame);
+        if (send_ring_frame(frame, sizeof frame)) {
+            log_ring_tx(frame, sizeof frame);
+        }
+    } else if (diagnostic == 'a') {
+        // Legacy nodes assign only unassigned addresses. This changes RAM only.
+        uint8_t frame[RING_ADDRESS_FRAME_SIZE];
+        ring_build_address_frame(frame, RING_COORDINATOR, RING_UNASSIGNED,
+                                 RING_SET_ADDRESS, RING_NODE_1);
+        if (send_ring_frame(frame, sizeof frame)) {
+            log_ring_tx(frame, sizeof frame);
+        }
     }
 #endif
     poll_idle();
