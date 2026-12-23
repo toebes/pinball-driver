@@ -14,11 +14,13 @@ extern uint32_t test_now;
 inline uint32_t millis() { return test_now; }
 ''')
 (work / 'Preferences.h').write_text('''#include <stdint.h>
-static uint32_t test_high_score = 300000;
+static uint64_t test_high_score = 300000;
 struct Preferences {
     bool begin(const char *, bool) { return true; }
     uint32_t getULong(const char *, uint32_t) { return test_high_score; }
     unsigned putULong(const char *, uint32_t value) { test_high_score=value; return 4; }
+    uint64_t getULong64(const char *, uint64_t) { return test_high_score; }
+    unsigned putULong64(const char *, uint64_t value) { test_high_score=value; return 8; }
 };
 ''')
 (work / 'lvgl.h').write_text(r'''
@@ -79,7 +81,7 @@ uint32_t test_now;
 extern "C" const lv_img_dsc_t starwars_1_artwork = {};
 static void event(int code) { lv_event_t e = {code}; setup_touch(&e); }
 static int starts;
-static void on_start() { ++starts; }
+static void on_start() { ++starts; game_screen_set_active(true);game_screen_set_values(0,3,1,false,false); }
 int main()
 {
     lv_obj_t configuration;
@@ -87,6 +89,8 @@ int main()
     assert(test_screen == game_screen);
     assert(strcmp(score_label->text,"0") == 0 && bonus_window->opacity == 0);
     assert(strcmp(shoot_text->text,"START") == 0);
+    game_screen_set_ready(false);start_game(nullptr);assert(!game_active);
+    game_screen_set_ready(true);
     start_game(nullptr);
     assert(game_active && strcmp(ball_label->text,"1") == 0);
     game_screen_set_values(135000,3,2,true,true);
@@ -108,7 +112,7 @@ int main()
     test_now=1999; game_screen_poll(); assert(test_screen == &configuration);
     game_screen_show(nullptr);
     game_screen_set_values(0,0,0,false,false);
-    assert(shoot_window->opacity == 0 && bonus_window->background == 0);
+    assert(strcmp(shoot_text->text,"DONE")==0 && shoot_window->opacity == 255 && bonus_window->background == 0);
     game_screen_set_values(200000,3,3,false,false);
     test_now=10000; game_screen_set_active(false);
     assert(strcmp(shoot_text->text,"START") == 0);
@@ -119,10 +123,15 @@ int main()
     assert(strcmp(score_label->text,"200000") == 0 && bonus_window->opacity == 0);
     game_screen_set_start_handler(on_start);
     start_game(nullptr); start_game(nullptr);
-    assert(starts == 1 && game_active && strcmp(shoot_text->text,"SHOOT\nAGAIN") == 0);
+    assert(starts == 1 && game_active && strcmp(shoot_text->text,"START") == 0);
+    test_now=14999; game_screen_poll(); start_game(nullptr); assert(game_active && !done_ready);
+    test_now=15000; game_screen_poll(); assert(strcmp(shoot_text->text,"DONE")==0);
+    game_screen_set_ready(false); start_game(nullptr); assert(game_active);
+    game_screen_set_ready(true);
     assert(strcmp(games_label->text,"3") == 0 && strcmp(ball_label->text,"1") == 0);
     game_screen_set_values(400000,3,3,true,true);
-    game_screen_set_active(false);
+    assert(strcmp(shoot_text->text,"SHOOT\nAGAIN\nDONE")==0);
+    start_game(nullptr); assert(!game_active && strcmp(shoot_text->text,"START")==0);
     assert(test_high_score == 400000);
     test_now=UINT32_MAX-1000; game_screen_set_active(true); game_screen_set_active(false);
     test_now=998; game_screen_poll(); assert(!showing_high);

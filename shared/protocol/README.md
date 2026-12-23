@@ -29,13 +29,30 @@ A node validates the frame before acting on it. For unicast, a node consumes fra
 | 6 | `CMD_SET_SERVO_POSITION` | Implemented. Position feedback pending. |
 | 7 | `CMD_ENUMERATE` | Implemented |
 | 8 | `CMD_SAVE_HALL` | Implemented in application 1.6+ |
-| 9 | Unused | Unused |
+| 9 | `CMD_SENSOR_EVENTS` | Implemented in application 1.7+ |
 | 10 | `CMD_FIRMWARE_START` | Implemented |
 | 11 | `CMD_FIRMWARE_DATA` | Implemented |
 | 12 | `CMD_FIRMWARE_APPLY` | Implemented |
 | 13 | `CMD_DEBUG` | Implemented |
 | 14 | Unused | Unused |
 | 15 | Unused | Unused |
+
+## All-port sensor events (`CMD_SENSOR_EVENTS`, 9)
+
+Application 1.7+ accepts coordinator unicast requests with two payload bytes:
+`00 enable`, where enable is 0 (stop) or 1 (start). Frame length is 7 bytes
+including length/CRC. Replies use command 9 and payload `presentMask readyMask`;
+bits 0-5 correspond to local ports 0-5. Only LED+Hall ports with a calibrated
+baseline are marked ready, and present bits are restricted to those ports.
+
+While enabled, the node scans every 5 ms and reports a changed presence mask or
+a periodic snapshot every 250 ms. The ESP32 uses rising edges to dispatch
+rollovers, rearms each physical port independently on departure, and treats the
+initial snapshot as occupancy rather than an arrival. Required streams missing
+for 1.5 s pause game readiness. No-ball baseline saving is still command 8.
+Firmware Start disables event reporting while an update is active; enumeration
+and game port setup enable it again afterward. Existing command 5 monitoring
+continues to return the selected port's scaled ADC reading separately.
 
 ## Save Hall calibration (`CMD_SAVE_HALL`, 8)
 

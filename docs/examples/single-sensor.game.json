@@ -1,0 +1,19 @@
+{
+  "name": "Single sensor bench",
+  "formatVersion": 1,
+  "Counters": ["ScoreCounter", "GameCounter", "BallCounter"],
+  "Indicators": ["GameActive", "ShootAgain", "BonusDoubler"],
+  "Rollovers": {
+    "TestSensor": "ScoreCounter.Add(100); TestSensor.On(); if ScoreCounter.Equals(1000) GameOver.Run();"
+  },
+  "Behaviors": {
+    "on-PowerOn": "GameCounter.Set(1);",
+    "on-GameStart": "ScoreCounter.Set(0); BallCounter.Set(1); TestSensor.Off(); GameActive.On();",
+    "on-GameOver": "GameActive.Off(); TestSensor.Off();"
+  },
+  "bindings": {
+    "hardware": [{"port": 0, "name": "TestSensor", "kind": "sensorLed", "activation": "ballArrival", "modes": {"On": "rgb(0,16,0)", "Off": "rgb(3,0,0)"}}],
+    "display": [{"object": "ScoreCounter", "element": "score"}, {"object": "GameCounter", "element": "credits"}, {"object": "BallCounter", "element": "ballNumber"}],
+    "actions": [{"element": "startButton", "activate": "GameStart", "enabledWhen": "gameInactive"}]
+  }
+}

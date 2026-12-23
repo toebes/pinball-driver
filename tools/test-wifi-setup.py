@@ -21,6 +21,7 @@ public:
     using std::string::string;
     String(const std::string &s):std::string(s) {}
     void replace(char a,char b) { std::replace(begin(),end(),a,b); }
+    bool startsWith(const char *prefix) { return compare(0,strlen(prefix),prefix)==0; }
 };
 static uint32_t test_now;
 inline uint32_t millis() { return test_now; }
@@ -84,12 +85,62 @@ bool isKey(const char *) {return !stored.empty();}
 bool remove(const char *) {stored.clear();return true;}
 };
 ''')
+(work / 'ping').mkdir(exist_ok=True)
+(work / 'ping/ping_sock.h').write_text(r'''
+using esp_ping_handle_t=void *;
+enum {ESP_OK, ESP_PING_PROF_REPLY};
+struct esp_ping_config_t {int count,timeout_ms,target_addr;};
+#define ESP_PING_DEFAULT_CONFIG() {}
+struct esp_ping_callbacks_t {void (*on_ping_end)(void *,void *);};
+static esp_ping_callbacks_t callbacks_mock;
+inline void ipaddr_aton(const char *,int *){}
+inline int esp_ping_new_session(esp_ping_config_t *,esp_ping_callbacks_t *cb,void **h){
+    callbacks_mock=*cb; *h=&callbacks_mock; return ESP_OK;
+}
+inline int esp_ping_start(void *){return ESP_OK;}
+inline void esp_ping_delete_session(void *){}
+inline void esp_ping_get_profile(void *,int,uint32_t *n,size_t){*n=3;}
+''')
 (work / 'WiFi.h').write_text(r'''
 #pragma once
 #include "Arduino.h"
 #include <vector>
 enum {WL_CONNECTED=3,WL_DISCONNECTED=6,WIFI_SCAN_RUNNING=-1,WIFI_SCAN_FAILED=-2,WIFI_STA=1,WIFI_AUTH_OPEN=0};
-struct IPAddress {String toString() {return "192.168.1.23";}};
+enum {WIFI_AP=2};
+enum arduino_event_id_t {ARDUINO_EVENT_WIFI_AP_STACONNECTED, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED,
+                         ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED, ARDUINO_EVENT_WIFI_STA_CONNECTED};
+struct IPAddress {
+    String value;
+    IPAddress(const char *s):value(s){}
+    IPAddress(int a,int b,int c,int d){
+        char ip[32];snprintf(ip,sizeof ip,"%d.%d.%d.%d",a,b,c,d);value=ip;
+    }
+    String toString() {return value;}
+    bool operator==(const IPAddress &other)const{return value==other.value;}
+};
+struct WiFiClient {
+    std::string input,output;
+    bool short_write=false;
+    operator bool(){return connected();}
+    bool connected(){return !input.empty();}
+    int available(){return input.size();}
+    int read(uint8_t *buf,size_t n){
+        n=std::min(n,input.size());memcpy(buf,input.data(),n);input.erase(0,n);return n;
+    }
+    size_t write(const uint8_t *buf,size_t n){
+        if(short_write)--n;
+        output.assign(reinterpret_cast<const char *>(buf),n);return n;
+    }
+    void stop(){}
+};
+struct WiFiServer {
+    WiFiServer(IPAddress,int,int){}
+    void begin(){}
+    void end(){}
+    void setNoDelay(bool){}
+    operator bool(){return true;}
+    WiFiClient available(){return WiFiClient();}
+};
 struct MockWifi {
 int link=WL_DISCONNECTED,calls=0,scan_result=-1,selected_mode=0;
 String ssid;
@@ -99,15 +150,36 @@ void disconnect(bool,bool) {link=WL_DISCONNECTED;}
 void begin(const char *s,const char *) {ssid=s;++calls;}
 String SSID() {return ssid;}
 String SSID(int i) {return found[i];}
-IPAddress localIP() {return {};}
+IPAddress localIP() {return {"192.168.1.23"};}
+IPAddress softAPIP() {return {"192.168.4.1"};}
+IPAddress gatewayIP() {return {"192.168.1.1"};}
+IPAddress subnetMask() {return {"255.255.255.0"};}
+String macAddress(){return "client";}
+String softAPmacAddress(){return "access point";}
+int softAPgetStationNum(){return 1;}
+bool ap_ok=true;
+void (*event)(arduino_event_id_t)=nullptr;
+void onEvent(void (*cb)(arduino_event_id_t)){event=cb;}
+bool softAP(const char *name,const char *pass,int channel){
+    return ap_ok && !strcmp(name,"PinballTest") && !pass && channel==1;
+}
+bool config_ok=true;
+bool softAPConfig(IPAddress ip,IPAddress gateway,IPAddress mask){
+    return config_ok && ip==softAPIP() && gateway==ip && mask==subnetMask();
+}
+int getMode(){return selected_mode;}
+int channel(int){return 6;}
 int scanNetworks(bool,bool) {return WIFI_SCAN_RUNNING;}
 int scanComplete() {return scan_result;}
 void scanDelete() {}
 int encryptionType(int) {return 1;}
 void persistent(bool) {}
-void mode(int v) {selected_mode=v;}
+bool mode(int v) {selected_mode=v;return true;}
 void setHostname(const char *) {}
 void setAutoReconnect(bool) {}
+bool sleep_enabled=true;
+bool setSleep(bool enabled){sleep_enabled=enabled;return true;}
+int RSSI(int=-1){return -54;}
 void setMinSecurity(int) {}
 };
 static MockWifi WiFi;
@@ -117,31 +189,54 @@ static MockWifi WiFi;
 #include "Arduino.h"
 #include <functional>
 enum {HTTP_GET=1,HTTP_POST=2};
+using HTTPMethod=int;
+struct RequestHandler {virtual bool canHandle(int,String){return false;}};
 struct WebServer {
+bool _server=true;
+bool ota=false,short_write=false;
+int headers=0;
+std::function<void()> fallback,upload,health;
+virtual size_t _currentClientWrite(const char *,size_t size){return short_write ? 0 : size;}
+void addHandler(RequestHandler *){}
+virtual size_t _currentClientWrite_P(const char *,size_t size){return size;}
 int request_method=HTTP_GET,code=0;
-String request_path="/",match;
+String request_path="/",match,request_content_type="application/json",request_origin,request_body="{}",response_body;
 size_t bytes=0;
 WebServer(int) {}
-void collectHeaders(const char **,int) {}
-void onNotFound(std::function<void()>){ }
+void collectHeaders(const char **,int n) {headers=n;}
+void onNotFound(std::function<void()> fn){fallback=fn;}
+void on(const char *path,int method,std::function<void()> fn) {
+    if(String(path)=="/health")health=fn;
+    if(String(path)=="/api/game" && method==HTTP_POST)upload=fn;
+}
 int method() {return request_method;}
 String uri() {return request_path;}
-String header(const char *) {return match;}
+String header(const char *key) {return strcmp(key,"Content-Type")==0 ? request_content_type : strcmp(key,"Origin")==0 ? request_origin : match;}
+String hostHeader() {return "192.168.1.23";}
+String arg(const char *) {return request_body;}
 void sendHeader(const char *,const char *) {}
-void send(int c,const char * = nullptr,const char * = nullptr) {code=c;bytes=0;}
+void send(int c,const char * = nullptr,const char *body = nullptr) {
+    code=c;bytes=0;response_body=body ? body : "";
+    if(body)_currentClientWrite(body,strlen(body));
+}
 void send_P(int c,const char *,const char *,size_t n) {code=c;bytes=n;}
 void begin() {}
 void handleClient() {}
 void stop() {}
 };
 ''')
-source = (root / 'firmware/esp32/src/wifi_setup.cpp').read_text()
-start = source.index('    server.onNotFound([]() {') + len('    server.onNotFound([]() {')
-end = source.index('    });', start)
-handler = '\nstatic void serve_test_request() {\n' + source[start:end] + '\n}\n'
 tests = r'''
 #include <cassert>
 #include "wifi_setup.cpp"
+void coordinator_ota_routes(WebServer &s) {s.ota=true;}
+static bool accept_upload=true;
+static std::string uploaded_body;
+bool game_runtime_submit(const char *body,size_t length,uint32_t &id,std::string &error) {
+    if(!accept_upload){error="A game upload is already pending";return false;}
+    uploaded_body.assign(body,length);id=7;return true;
+}
+std::string game_runtime_status() {return "{}";}
+std::string game_runtime_definition() {return "";}
 int main()
 {
     WifiSettings bad; memset(&bad,255,sizeof bad);bad.magic=wifi_settings_magic;
@@ -152,17 +247,82 @@ int main()
     assert(!wifi_password_valid(std::string(64,'z').c_str()));
     lv_obj_t configuration;
     wifi_setup_begin(&configuration);
+    EditorServer server, diagnostic;
+    configure_server(server,true);configure_server(diagnostic,false);
+    assert(server.ota && server.headers==5 && !diagnostic.ota && diagnostic.headers==3);
+    toggle_routes(nullptr);assert(!wifi_ota_enabled());
+    diagnostic.health();assert(diagnostic.response_body=="PinballDriver OK" && health_hits==1 && health_sent==1);
+    diagnostic.short_write=true;diagnostic.health();assert(health_hits==2 && health_sent==1);
+    toggle_routes(nullptr);assert(wifi_ota_enabled());
+    server.health();assert(server.response_body=="PinballDriver OK" && health_hits==3 && health_sent==2);
+    auto serve_test_request=server.fallback;
+    auto serve_test_upload=server.upload;
+    assert(!WiFi.sleep_enabled);
     assert(WiFi.selected_mode == WIFI_STA && WiFi.calls == 0);
     WiFi.found={"Home\nNet","Home\nNet","Other",""};
     scan_networks(nullptr); assert(scanning);
     WiFi.scan_result=4; wifi_setup_poll();
     assert(!scanning && network_count == 2 && strcmp(ssids[0],"Home\nNet") == 0);
     assert(networks->text.find("Home Net") != std::string::npos);
+    assert(networks->text.find("ch 6  -54 dBm") != std::string::npos);
+    assert(scan_label->text.find("4 access points, 2 network names") != std::string::npos);
     lv_textarea_set_text(password_field,"password123");
     connect_network(nullptr); assert(connecting && stored.empty());
     WiFi.link=WL_CONNECTED; wifi_setup_poll();
+    assert(status_label->text.find("-54 dBm")!=std::string::npos);
+    web_running=true;last_web_poll=test_now;test_now+=5001;refresh_status();
+    assert(status_label->text.find("web task busy")!=std::string::npos);
+    last_web_poll=test_now;refresh_status();
+    assert(status_label->text.find("web task busy")==std::string::npos);
+    test_now-=5001;
     assert(!connecting && wifi_settings_valid(saved_settings) && !stored.empty());
     const auto good=stored;
+    ping_gateway(nullptr);assert(gateway_replies==-2);
+    callbacks_mock.on_ping_end(nullptr,nullptr);refresh_status();
+    assert(details_label->text.find("3/3 replies")!=std::string::npos);
+    RequestCounter counter;
+    assert(!counter.canHandle(HTTP_GET,"/health") && requests==1);
+    toggle_direct(nullptr);
+    assert(direct && WiFi.selected_mode==WIFI_AP && stored==good);
+    WiFiClient probe;
+    probe_client(probe);
+    assert(probe_connections==1 && probe_data==0 && probe_sent==0);
+    probe.input="GET / HTTP/1.1\r\n";
+    probe_client(probe);
+    assert(probe_connections==2 && probe_data==1 && probe_sent==0);
+    probe.input=std::string(254,'x')+"\r\n\r\n";
+    probe_client(probe);
+    assert(probe_connections==3 && probe_data==2 && probe_sent==1);
+    assert(probe.output.find("Content-Length: 11\r\n")!=std::string::npos);
+    assert(probe.output.substr(probe.output.find("\r\n\r\n")+4)=="TCP 8080 OK");
+    probe.short_write=true;probe.input="GET / HTTP/1.1\r\nHost: test\r\n\r\n";
+    probe_client(probe);
+    assert(probe_connections==4 && probe_data==3 && probe_sent==1);
+    refresh_status();assert(details_label->text.find("TCP 4   Data 3   Sent 1")!=std::string::npos);
+    assert(status_label->text.find("192.168.4.1")!=std::string::npos);
+    assert(status_label->text.find("Join PinballTest")!=std::string::npos);
+    assert(status_label->text.find("no password")!=std::string::npos);
+    WiFi.event(ARDUINO_EVENT_WIFI_STA_CONNECTED);
+    WiFi.event(ARDUINO_EVENT_WIFI_AP_STACONNECTED);
+    WiFi.event(ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
+    refresh_status();
+    assert(scan_label->text.find("Joins 1   Disconnects 1   DHCP 0")!=std::string::npos);
+    WiFi.event(ARDUINO_EVENT_WIFI_AP_STACONNECTED);
+    WiFi.event(ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED);
+    refresh_status();
+    assert(scan_label->text.find("Joins 2   Disconnects 1   DHCP 1")!=std::string::npos);
+    const int before=WiFi.calls;test_now+=31000;wifi_setup_poll();back(nullptr);
+    assert(direct && WiFi.calls==before && details_label->text.find("Clients 1")!=std::string::npos);
+    test_now-=31000;toggle_direct(nullptr);
+    assert(!direct && connecting && WiFi.selected_mode==WIFI_STA && stored==good);
+    toggle_direct(nullptr);assert(direct && status_label->text.find("PinballTest")!=std::string::npos);
+    toggle_direct(nullptr);assert(!direct && stored==good);
+    WiFi.config_ok=false;toggle_direct(nullptr);assert(!direct && connecting && stored==good);
+    WiFi.config_ok=true;
+    WiFi.ap_ok=false;toggle_direct(nullptr);assert(!direct && connecting && stored==good);
+    WiFi.link=WL_CONNECTED;wifi_setup_poll();
+    scan_networks(nullptr);WiFi.scan_result=WIFI_SCAN_FAILED;wifi_setup_poll();refresh_status();
+    assert(scan_label->text.find("Scan failed")!=std::string::npos);
     assert(Serial.log.find("password123") == std::string::npos);
     WiFi.link=WL_DISCONNECTED; wifi_setup_poll();
     int calls=WiFi.calls;
@@ -185,12 +345,16 @@ int main()
     server.match="";server.request_path="/../password";
     serve_test_request();assert(server.code == 404);
     server.request_method=HTTP_POST;serve_test_request();assert(server.code == 405);
+    server.request_content_type="text/plain";serve_test_upload();assert(server.code==403);
+    server.request_content_type="application/json";server.request_origin="http://unrelated.example";
+    serve_test_upload();assert(server.code==403);
+    server.request_origin="http://192.168.1.23";serve_test_upload();
+    assert(server.code==202 && uploaded_body=="{}" && server.response_body.find("requestId")!=std::string::npos);
+    accept_upload=false;serve_test_upload();assert(server.code==409);
     puts("PASS: validation, scan/dedup, save after connection, reconnect timing, bad-password fallback, forget, saved startup, storage failure, HTTP assets/cache/404/405");
 }
 '''
 harness = work / 'wifi-test.cpp'
-# Include actual UI/state-machine code, and extract its real request callback for direct tests.
-tests = tests.replace('int main()', handler + '\nint main()')
 harness.write_text(tests)
 executable = work / 'wifi-test.exe'
 subprocess.run(['g++','-std=c++11','-I',str(work),'-I',str(root / 'firmware/esp32/src'),

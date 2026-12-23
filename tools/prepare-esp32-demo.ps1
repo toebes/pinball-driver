@@ -41,8 +41,20 @@ if (!$source.Contains('  led_control_screen_poll();')) {
 # Keep touch input active while suppressing the vendor demo's coordinate trace.
 $source = $source -replace '(?m)^[ \t]*Serial\.(?:print\(\s*"Data [xy] "\s*\)|println\(\s*data->point\.[xy]\s*\));\r?\n', ''
 
+# Fixed mounting: USB connector on the right. LVGL rotates both its rendered
+# buffer and pointer coordinates; do not mirror the touch callback a second time.
+if (!$source.Contains('disp_drv.rotated = LV_DISP_ROT_180;')) {
+    $rotationHook = '    disp_drv.draw_buf = &draw_buf;'
+    if (!$source.Contains($rotationHook)) {
+        throw 'Expected display registration hook missing from the vendor sketch.'
+    }
+    $source = $source.Replace($rotationHook,
+        "$rotationHook`n    disp_drv.sw_rotate = 1;`n    disp_drv.rotated = LV_DISP_ROT_180;")
+}
+
 $installedConfig = Join-Path $libraries 'lv_conf.h'
 $fontConfig = [IO.File]::ReadAllText($lvConfig)
+$fontConfig = $fontConfig -replace '(#define\s+LV_USE_PERF_MONITOR\s+)1\b', '${1}0'
 foreach ($size in @(14, 24, 40)) {
     $fontConfig = $fontConfig -replace "(#define\s+LV_FONT_MONTSERRAT_$size\s+)0", '${1}1'
 }
@@ -52,7 +64,10 @@ if (!(Test-Path -LiteralPath $installedConfig) -or
 }
 Copy-Item -LiteralPath (Join-Path $project 'firmware/esp32/src/ring_ping.cpp') -Destination $sketch -Force
 foreach ($name in @('game_screen.cpp', 'game_screen.h', 'starwars_1_artwork.c',
-    'wifi_setup.cpp', 'wifi_setup.h', 'wifi_settings.h', 'web_assets.cpp', 'web_assets.h')) {
+    'coordinator_ota.cpp', 'coordinator_ota.h', 'partitions.csv',
+    'wifi_setup.cpp', 'wifi_setup.h', 'wifi_settings.h', 'web_assets.cpp', 'web_assets.h',
+    'game_program.cpp', 'game_program.h', 'game_colors.h', 'game_runtime.cpp',
+    'game_runtime.h', 'game_storage.cpp', 'game_storage.h')) {
     Copy-Item -LiteralPath (Join-Path $project "firmware/esp32/src/$name") -Destination $sketch -Force
 }
 Copy-Item -LiteralPath (Join-Path $project 'shared/protocol/ring_frame.h') -Destination $sketch -Force

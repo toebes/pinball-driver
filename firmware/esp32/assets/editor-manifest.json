@@ -1,24 +1,24 @@
 [
   {
-    "path": "/assets/index-CUa49MqC.css",
+    "path": "/assets/index-7JaB88T7.css",
     "mime": "text/css",
-    "sha256": "6abd7b70f25b66ccb9724185b805a1445da4f30c29dfab75b3e6808baf7d5500",
-    "originalBytes": 14416,
-    "compressedBytes": 3891
+    "sha256": "17e11e1213a00c0d4c256da1110f2ad7cef4ebfaf6a5644859676f4ba82001e3",
+    "originalBytes": 14936,
+    "compressedBytes": 3984
   },
   {
-    "path": "/assets/index-k5CG9vcE.js",
+    "path": "/assets/index-Co_zeK9P.js",
     "mime": "application/javascript",
-    "sha256": "e9208474ffc71e19a1e6cd690d54d56c1e50f941598d1354a1945f29c4ff605a",
-    "originalBytes": 743709,
-    "compressedBytes": 197892
+    "sha256": "b1553a565ebb46c43d47cb688f29d8d89986456812e860e4ba5b5fea95c222c1",
+    "originalBytes": 746631,
+    "compressedBytes": 198796
   },
   {
     "path": "/index.html",
     "mime": "text/html; charset=utf-8",
-    "sha256": "bc46c3b3ad6a3a806fa34addc47fb64df38a2157115dedab0aa8297e4ee08bfb",
-    "originalBytes": 7527,
-    "compressedBytes": 2208
+    "sha256": "1fca3a3867c71be0620cf2f3e2c9242d214ddce5075396243b05f33018c18cd9",
+    "originalBytes": 7896,
+    "compressedBytes": 2331
   },
   {
     "path": "/media/1x1.gif",
@@ -135,8 +135,8 @@
   {
     "path": "/red-baron.game.json",
     "mime": "application/json",
-    "sha256": "a8735f29eed79a9243fb8b1e38180601c2b8aea66165c4489fa5802f414b7cb5",
-    "originalBytes": 8908,
-    "compressedBytes": 1392
+    "sha256": "6d00397c717ddcdd81357d8dcce6aa99ebb85f2dbc8ba45d5b675f82762d0ec0",
+    "originalBytes": 8853,
+    "compressedBytes": 1426
   }
 ]

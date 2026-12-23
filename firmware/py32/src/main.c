@@ -59,6 +59,9 @@ static bool hall_adc_ready;
 static bool sensor_monitoring;
 static uint8_t monitored_port;
 static uint32_t last_sensor_report;
+static bool game_sensor_reporting;
+static uint8_t game_reported_mask;
+static uint32_t last_game_sensor_report;
 static volatile uint32_t uptime_ms;
 /* Receive the next frames while the main loop handles or forwards a packet. */
 enum { RING_RX_SLOTS = 4 };
@@ -382,6 +385,30 @@ static void report_sensor_sample(uint32_t now)
     }
 }
 
+static void report_game_sensors(uint32_t now)
+{
+    uint8_t present = 0, ready = 0;
+    for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
+        if (port_types[i] == RING_PORT_LED_HALL && hall_baseline_ready[i]) {
+            ready |= 1U << i;
+            if (hall_ball_present[i]) {
+                present |= 1U << i;
+            }
+        }
+    }
+    if (present == game_reported_mask && now - last_game_sensor_report < 250U) {
+        return;
+    }
+    uint8_t frame[RING_SENSOR_EVENTS_FRAME_SIZE] = {
+        RING_SENSOR_EVENTS_FRAME_SIZE - 1U, (uint8_t)(node_address << 4),
+        (RING_TTL << 4) | RING_SENSOR_EVENTS, present, ready
+    };
+    ring_write_crc(frame, sizeof frame);
+    send_ring_frame(frame, sizeof frame);
+    game_reported_mask = present;
+    last_game_sensor_report = now;
+}
+
 static uint8_t *append_color_value(uint8_t *out, uint8_t value)
 {
     if (value >= 100U) {
@@ -485,8 +512,9 @@ static uint32_t port_settings_crc(const port_settings_t *settings)
     return firmware_crc32((const uint8_t *)settings, offsetof(port_settings_t, crc));
 }
 
-static bool port_settings_valid(const port_settings_t *settings)
+static bool port_settings_valid(const void *data)
 {
+    const port_settings_t *settings = data;
     if (settings->magic != PORT_SETTINGS_MAGIC || settings->crc != port_settings_crc(settings)) {
         return false;
     }
@@ -500,12 +528,9 @@ static bool port_settings_valid(const port_settings_t *settings)
 
 static void restore_port_settings(void)
 {
-    const uint32_t second_page = PORT_SETTINGS_BASE + RING_FIRMWARE_PAGE_BYTES;
     const port_settings_t *first = (const port_settings_t *)PORT_SETTINGS_BASE;
-    const port_settings_t *second = (const port_settings_t *)second_page;
+    const port_settings_t *second = (const port_settings_t *)(PORT_SETTINGS_BASE + 128U);
     const port_settings_t *latest = port_settings_valid(first) ? first : NULL;
-
-    /* Unsigned subtraction also orders adjacent records across sequence wrap. */
     if (port_settings_valid(second) &&
         (latest == NULL || second->sequence - latest->sequence < UINT32_MAX / 2U)) {
         latest = second;
@@ -515,7 +540,7 @@ static void restore_port_settings(void)
             port_types[i] = latest->types[i];
         }
         port_settings_sequence = latest->sequence;
-        port_settings_next_page = latest == first ? second_page : PORT_SETTINGS_BASE;
+        port_settings_next_page = (uint32_t)latest ^ 128U;
     }
 }
 
@@ -534,8 +559,9 @@ _Static_assert(HALL_SETTINGS_BASE >= PORT_SETTINGS_BASE + 256U &&
                HALL_SETTINGS_BASE + 256U <= 0x08006000U, "Hall journal overlaps flash slots");
 static uint32_t hall_settings_sequence;
 
-static bool hall_settings_valid(const hall_settings_t *record)
+static bool hall_settings_valid(const void *data)
 {
+    const hall_settings_t *record = data;
     if (record->magic != 0x48414C31U || record->detect != HALL_DETECT_COUNTS ||
         record->release != HALL_RELEASE_COUNTS || record->crc !=
         firmware_crc32((const uint8_t *)record, offsetof(hall_settings_t, crc))) {
@@ -550,9 +576,7 @@ static void restore_hall_settings(void)
     for (uint32_t page = HALL_SETTINGS_BASE; page < HALL_SETTINGS_BASE + 256U; page += 128U) {
         const hall_settings_t *record = (const hall_settings_t *)page;
         if (hall_settings_valid(record) && (latest == NULL ||
-            record->sequence - latest->sequence < UINT32_MAX / 2U)) {
-            latest = record;
-        }
+            record->sequence - latest->sequence < UINT32_MAX / 2U)) latest = record;
     }
     if (latest != NULL) {
         memcpy((void *)hall_baseline, latest->baseline, sizeof hall_baseline);
@@ -634,6 +658,7 @@ static void start_firmware_update(const uint8_t *payload)
     update_validated = false;
     if (update_active) {
         sensor_monitoring = false;
+        game_sensor_reporting = false;
     }
     const uint8_t reply[] = {PINBALL_VERSION_MAJOR, PINBALL_VERSION_MINOR, update_active};
     send_update_reply(RING_FIRMWARE_START, reply, sizeof reply);
@@ -758,9 +783,14 @@ static void handle_ring_frame(bool led_timing_ok)
                 port_colors[index] = grb;
                 send_led_debug(index, grb);
             } else if (node_address != RING_UNASSIGNED && origin == RING_COORDINATOR &&
-                       command == RING_MONITOR_SENSOR && count == RING_SENSOR_FRAME_SIZE &&
-                       frame[3] < HALL_PORT_COUNT && frame[4] <= 1U) {
-                configure_sensor_monitor(frame[3], frame[4]);
+                       (command == RING_MONITOR_SENSOR || command == RING_SENSOR_EVENTS) && count == RING_SENSOR_FRAME_SIZE &&
+                       (command == RING_MONITOR_SENSOR ? frame[3] < HALL_PORT_COUNT : frame[3] == 0U) && frame[4] <= 1U) {
+                if (command == RING_SENSOR_EVENTS) {
+                    game_sensor_reporting = frame[4] != 0U;
+                    last_game_sensor_report = uptime_ms - 250U;
+                } else {
+                    configure_sensor_monitor(frame[3], frame[4]);
+                }
 #if PINBALL_UPDATE_ENABLED
             } else if (node_address != RING_UNASSIGNED && origin == RING_COORDINATOR &&
                        command == RING_SAVE_HALL && count == RING_SAVE_HALL_FRAME_SIZE &&
@@ -849,10 +879,13 @@ int main(void)
         if (led_timing_ok) {
             refresh_port_colors(idle_color_index);
         }
-        if (!ports_idle && now - last_refresh >= 50U) {
+        if (!ports_idle && now - last_refresh >= (game_sensor_reporting ? 5U : 50U)) {
             last_refresh = now;
             if (PINBALL_ENABLE_HALL_ADC && hall_adc_ready) {
                 scan_hall_inputs();
+                if (game_sensor_reporting && node_address != RING_UNASSIGNED) {
+                    report_game_sensors(now);
+                }
             }
         }
     }

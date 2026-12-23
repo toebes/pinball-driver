@@ -5,6 +5,8 @@
 #include "py32_update_image.h"
 #include "game_screen.h"
 #include "wifi_setup.h"
+#include "game_runtime.h"
+#include "coordinator_ota.h"
 
 namespace {
 constexpr size_t history_size = 5;
@@ -14,6 +16,7 @@ uint32_t last_tx_ms;
 uint32_t idle_delay_ms = idle_start_ms;
 bool startup_assignment_pending;
 uint32_t startup_ms;
+bool ring_known_ready;
 lv_obj_t *node_selector;
 lv_obj_t *port_button;
 lv_obj_t *port_label;
@@ -90,6 +93,8 @@ void log_ring_tx(const uint8_t *frame, size_t size)
 
 void send_enumeration(Enumeration step)
 {
+    ring_known_ready=false;
+    game_runtime_ring_ready(false);
     uint8_t frame[RING_ADDRESS_FRAME_SIZE];
     ring_build_enumeration(frame, step == Enumeration::Check ? RING_ENUMERATE_CHECK : 0);
     enumeration = send_ring_frame(frame, sizeof frame) ? step : Enumeration::Failed;
@@ -164,6 +169,7 @@ size_t outgoing_size;
 void finish_update(const char *message)
 {
     update_step = UpdateStep::Idle;
+    game_runtime_ring_ready(ring_known_ready);
     lv_label_set_text(status_label, message);
 }
 
@@ -228,6 +234,10 @@ void send_next_chunk()
 
 void start_update(lv_event_t *)
 {
+    if (game_runtime_active()) {
+        lv_label_set_text(status_label, "Finish the current game before updating firmware");
+        return;
+    }
     if (update_step != UpdateStep::Idle || enumeration != Enumeration::Idle || hall_save_node != 0) {
         return;
     }
@@ -241,6 +251,7 @@ void start_update(lv_event_t *)
     update_newer_nodes = 0;
     image_offset = 0;
     image_crc = firmware_crc32(py32_update_image, sizeof py32_update_image);
+    game_runtime_ring_ready(false);
     update_step = UpdateStep::Start;
     request_version();
 }
@@ -370,7 +381,9 @@ void poll_enumeration()
         return;
     }
     const bool done = enumeration == Enumeration::Done;
+    ring_known_ready=done;
     enumeration = Enumeration::Idle;
+    game_runtime_ring_ready(done);
 #if PINBALL_HAS_UPDATE_IMAGE
     if (update_step == UpdateStep::Address) {
         if (done) {
@@ -391,6 +404,10 @@ void poll_enumeration()
 
 void start_address_assignment(lv_event_t *)
 {
+    if (game_runtime_active() && game_runtime_ready()) {
+        lv_label_set_text(status_label, "Finish the current game before reassigning addresses");
+        return;
+    }
     if (hall_save_node != 0) {
         lv_label_set_text(status_label, "Wait for the Hall save to finish");
         return;
@@ -591,6 +608,24 @@ lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord
     return button;
 }
 
+void open_ota(lv_event_t *)
+{
+    if (!wifi_ota_enabled()) {
+        lv_label_set_text(status_label, "Enable OTA routes in Wi-Fi setup first");
+        return;
+    }
+    if (game_runtime_active() || monitoring || hall_save_node || startup_assignment_pending ||
+        enumeration != Enumeration::Idle
+#if PINBALL_HAS_UPDATE_IMAGE
+        || update_step != UpdateStep::Idle
+#endif
+    ) {
+        lv_label_set_text(status_label, "Finish the game and stop ring operations before updating");
+        return;
+    }
+    coordinator_ota_open();
+}
+
 void save_hall_levels(lv_event_t *)
 {
     if (hall_save_node != 0 || enumeration != Enumeration::Idle
@@ -614,6 +649,20 @@ void save_hall_levels(lv_event_t *)
     hall_save_started = millis();
     lv_label_set_text_fmt(status_label, "Saving all six Hall baselines on node %u...", node);
 }
+}
+
+bool ring_game_send(const uint8_t *frame, size_t size)
+{
+#if PINBALL_HAS_UPDATE_IMAGE
+    if (update_step != UpdateStep::Idle) return false;
+#endif
+    return send_ring_frame(frame, size);
+}
+
+void ring_game_notice(const char *message)
+{
+    lv_label_set_text(status_label, message);
+    Serial.printf("Game: %s\n", message);
 }
 
 void led_control_screen_begin()
@@ -652,6 +701,11 @@ void led_control_screen_begin()
     lv_obj_set_pos(port_type_selector, 44, 66);
     make_button(screen, "Set Port Type", 283, 66, 131, send_port_type);
     make_button(screen, "Wi-Fi", 625, 66, 151, wifi_setup_show);
+    lv_obj_t *ota_label;
+    lv_obj_t *ota_button = make_button(screen, "", 425, 66, 190, open_ota, &ota_label);
+    lv_obj_set_height(ota_button, 34);
+    lv_label_set_text_fmt(ota_label, "ESP32 %s OTA", coordinator_version());
+    lv_obj_center(ota_label);
 
     lv_obj_t *led_title = lv_label_create(screen);
     lv_label_set_text(led_title, "LED Color");
@@ -706,8 +760,9 @@ void led_control_screen_begin()
     lv_label_set_text(status_label, "Ready");
     lv_obj_align(status_label, LV_ALIGN_BOTTOM_MID, 0, -24);
     query_port_type(nullptr);
-    wifi_setup_begin(screen);
     game_screen_begin(screen);
+    game_runtime_begin();
+    wifi_setup_begin(screen);
     startup_ms = millis();
     startup_assignment_pending = true;
 }
@@ -716,6 +771,8 @@ void led_control_screen_poll()
 {
     game_screen_poll();
     wifi_setup_poll();
+    coordinator_ota_poll();
+    game_runtime_poll();
     if (status_label == nullptr) {
         return;
     }
@@ -764,9 +821,14 @@ void led_control_screen_poll()
                 discard_rx = true;
             } else if (dest == RING_COORDINATOR && command == RING_SET_PORT_TYPE &&
                        config_rx_size == RING_PORT_TYPE_FRAME_SIZE &&
-                       origin == selected_node() && config_rx[3] == selected_port &&
                        config_rx[4] <= RING_PORT_SERVO_FEEDBACK) {
-                lv_dropdown_set_selected(port_type_selector, config_rx[4]);
+                game_runtime_port_reply(origin, config_rx[3], config_rx[4]);
+                if (origin == selected_node() && config_rx[3] == selected_port)
+                    lv_dropdown_set_selected(port_type_selector, config_rx[4]);
+            } else if (dest == RING_COORDINATOR && command == RING_SENSOR_EVENTS &&
+                       config_rx_size == RING_SENSOR_EVENTS_FRAME_SIZE &&
+                       config_rx[3] < 64U && config_rx[4] < 64U) {
+                game_runtime_sensors(origin, config_rx[3], config_rx[4]);
             } else if (dest == RING_COORDINATOR && command == RING_SAVE_HALL &&
                        config_rx_size == RING_SAVE_HALL_FRAME_SIZE &&
                        hall_save_node != 0 && origin == hall_save_node) {

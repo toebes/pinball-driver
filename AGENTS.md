@@ -66,11 +66,17 @@ The preparation script edits the local vendor sketch in place, installs the LVGL
 ## State and implementation patterns
 
 - PY32 uses a main loop and interrupts. SysTick maintains the millisecond clock, USART1 assembles frames into a fixed-size single-producer/single-consumer queue, and TIM14 schedules one servo pulse at a time. The main loop validates CRCs, dispatches and forwards frames, advances the idle cycle, and refreshes outputs and Hall readings. Preserve the queue publication barriers and interrupt ownership when changing this path.
-- Node addresses start unassigned after reset. The node owns live port types, output settings, and monitor state. The relocated app persists port types only. A port-type request with RING_PORT_UNDEFINED queries the current type. The node replies with its current value and applies a changed type in RAM after a successful save.
+- Node addresses start unassigned after reset. The node owns live port types, output settings, and monitor state. The relocated app persists port types and Hall calibration in separate dual-page journals. A port-type request with RING_PORT_UNDEFINED queries the current type. The node replies with its current value and applies a changed type in RAM after a successful save.
 - The ESP32 keeps widget handles, selection, monitor history, UART parser state, and the Enumeration and UpdateStep state machines in the anonymous namespace in ring_ping.cpp. The vendor sketch calls led_control_screen_begin() during setup and led_control_screen_poll() in its loop alongside LVGL. LVGL callbacks send commands and polling handles replies and deadlines. The port type display accepts replies matching the selected node and port. Monitoring keeps its original target and locks the node and port selectors.
 - Follow the existing procedural style. There are no project-defined base classes. Use file-local functions and state (static in C and the anonymous namespace in C++), fixed-width integers for wire and flash fields, fixed-size buffers, and named enum constants for protocol values. Match the existing four-space indentation, function braces on a separate line, and braces on the same line for control statements. Follow .gitattributes for tracked text line endings.
 
 ## Utilities to reuse
+
+The ESP32 game interpreter is in `game_program.cpp`; `game_runtime.cpp` bridges
+main-loop rules, ring inputs/outputs and the touchscreen. `game_storage.cpp`
+keeps two checked LittleFS records. HTTP handlers exchange protected upload/status
+messages; never call the interpreter, LVGL or UART from the web task. See
+`docs/game-runtime.md` for the API, build profiles and host regression commands.
 
 | Location | Existing code |
 | --- | --- |
@@ -89,9 +95,11 @@ The preparation script edits the local vendor sketch in place, installs the LVGL
 - The PY32 has 24 KiB flash and 3 KiB SRAM. Preserve the resident bootloader (4 KiB at 0x08000000), the application (8 KiB at 0x08001000), the staging slot (8 KiB at 0x08003000), update metadata (one 128-byte page at 0x08005000), and port settings (two 128-byte pages starting at 0x08005100). Keep linker addresses, vector relocation, and update constants consistent. The relocated application uses LTO to fit its slot.
 - Keep the bootloader and application compatible with update_record_t (pending magic, size, image CRC, record CRC). The bootloader verifies the staged image and vectors, copies and verifies the image, and clears the pending record after successful activation. Keeping the record until then lets a reset during copying retry the installation.
 - Preserve the 20-byte V1 port settings format (magic 0x50545331, sequence number, six type bytes, two reserved bytes, CRC-32). The app alternates pages and selects the newest valid record on boot, including across sequence wrap. Ring updates preserve both pages. A full chip erase clears them.
+- Preserve Hall calibration pages at 0x08005200 and 0x08005280 and their 28-byte V1 record. Command 8 saves calibration; command 9 (application 1.7+) enables all-port presence/ready masks. It scans at 5 ms while streaming, reporting changes and 250 ms snapshots. Keep command 5 scaled monitoring compatible. The LED transmitter uses a counted 24-bit loop; preserve both high-pulse instruction sequences and verify actual LEDs after timing changes.
 
 ## Hardware and timing constraints
 
+- The touchscreen is permanently mounted with its USB connector on the right. The preparation script sets LVGL software rotation to 180 degrees before display registration. LVGL rotates pointer coordinates too; do not also mirror the touch callback. Keep every game/configuration/Wi-Fi screen in this fixed orientation.
 - Keep the PY32 ring on USART1 (PB4 TX, PB5 RX) and the ESP32 ring on UART1 (GPIO17 TX, GPIO18 RX). Keep I2S audio and the GPIO18 touch interrupt disabled on the coordinator. Preserve the leds and hall_inputs tables in the PY32 application.
 - SK6812 timing assumes a 24 MHz core. LED output masks interrupts for the timed frame and defers while a servo pulse is high. The flash wrapper pauses servo scheduling and waits for a high pulse to finish before flash writes.
 - On the PY32, disable the ADC before changing its channel and keep input voltage within its ADC range. After one second without valid traffic the node enters the idle color cycle and stops generating servo pulses. The coordinator sends periodic idle frames during normal inactivity.

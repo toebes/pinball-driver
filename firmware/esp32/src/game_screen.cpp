@@ -21,12 +21,16 @@ lv_indev_t *setup_input;
 constexpr uint32_t setup_hold_ms = 3000;
 constexpr uint32_t score_period_ms = 2000;
 bool game_active;
+bool done_ready;
+constexpr uint32_t done_delay_ms = 1000;
+void (*done_handler)();
+bool game_ready = true;
 bool showing_high;
 bool current_bonus;
 bool current_shoot_again;
-uint32_t current_score;
-uint32_t current_games;
-uint32_t high_score;
+uint64_t current_score;
+uint64_t current_games;
+uint64_t high_score;
 uint32_t score_changed;
 void (*start_handler)();
 Preferences preferences;
@@ -79,16 +83,19 @@ void refresh_game_state()
     if (score_label == nullptr) {
         return;
     }
-    lv_label_set_text_fmt(score_label, "%lu", static_cast<unsigned long>(
+    char score[32];
+    snprintf(score,sizeof score,"%llu",static_cast<unsigned long long>(
         !game_active && showing_high ? high_score : current_score));
+    lv_label_set_text(score_label,score);
     lv_obj_center(score_label);
     lv_label_set_text(bonus_text, !game_active && showing_high ? "HIGH" : "2x");
     lv_obj_center(bonus_text);
     indicator(bonus_window, game_active ? current_bonus : showing_high);
-    lv_label_set_text(shoot_text, game_active ? "SHOOT\nAGAIN" : "START");
+    const char *label = done_ready ? (current_shoot_again ? "SHOOT\nAGAIN\nDONE" : "DONE") : "START";
+    lv_label_set_text(shoot_text, game_ready ? label : "WAIT");
     lv_obj_center(shoot_text);
-    indicator(shoot_window, !game_active || current_shoot_again);
-    if (game_active) {
+    indicator(shoot_window, true);
+    if ((game_active && !done_ready) || !game_ready) {
         lv_obj_clear_flag(shoot_window, LV_OBJ_FLAG_CLICKABLE);
     } else {
         lv_obj_add_flag(shoot_window, LV_OBJ_FLAG_CLICKABLE);
@@ -97,13 +104,21 @@ void refresh_game_state()
 
 void start_game(lv_event_t *)
 {
-    if (game_active) {
+    if (!game_ready) {
         return;
     }
-    game_screen_set_active(true);
-    game_screen_set_values(0, current_games, 1, false, false);
+    if (game_active) {
+        if (done_ready) {
+            if (done_handler) done_handler();
+            else game_screen_set_active(false);
+        }
+        return;
+    }
     if (start_handler != nullptr) {
         start_handler();
+    } else {
+        game_screen_set_active(true);
+        game_screen_set_values(0, current_games, 1, false, false);
     }
 }
 }
@@ -113,24 +128,36 @@ void game_screen_set_start_handler(void (*handler)())
     start_handler = handler;
 }
 
+void game_screen_set_done_handler(void (*handler)())
+{
+    done_handler = handler;
+}
+
+void game_screen_set_ready(bool ready)
+{
+    if (game_ready==ready) return;
+    game_ready=ready;refresh_game_state();
+}
+
 void game_screen_set_active(bool active)
 {
     if (game_active == active) {
         return;
     }
     game_active = active;
+    done_ready = false;
     showing_high = false;
     score_changed = millis();
     if (!active && current_score > high_score) {
         high_score = current_score;
         if (preferences_ready) {
-            preferences.putULong("high-score", high_score);
+            preferences.putULong64("high-score64", high_score);
         }
     }
     refresh_game_state();
 }
 
-void game_screen_set_values(uint32_t score, uint32_t games, uint32_t ball,
+void game_screen_set_values(uint64_t score, uint64_t games, uint64_t ball,
                             bool bonus_doubler, bool shoot_again)
 {
     if (game_screen == nullptr) {
@@ -140,9 +167,12 @@ void game_screen_set_values(uint32_t score, uint32_t games, uint32_t ball,
     current_games = games;
     current_bonus = bonus_doubler;
     current_shoot_again = shoot_again;
-    lv_label_set_text_fmt(games_label, "%lu", static_cast<unsigned long>(games));
+    char text[32];
+    snprintf(text,sizeof text,"%llu",static_cast<unsigned long long>(games));
+    lv_label_set_text(games_label,text);
     lv_obj_center(games_label);
-    lv_label_set_text_fmt(ball_label, "%lu", static_cast<unsigned long>(ball));
+    snprintf(text,sizeof text,"%llu",static_cast<unsigned long long>(ball));
+    lv_label_set_text(ball_label,text);
     lv_obj_center(ball_label);
     refresh_game_state();
 }
@@ -156,6 +186,10 @@ void game_screen_show(lv_event_t *)
 
 void game_screen_poll()
 {
+    if (game_active && !done_ready && millis() - score_changed >= done_delay_ms) {
+        done_ready = true;
+        refresh_game_state();
+    }
     if (!game_active && millis() - score_changed >= score_period_ms) {
         const uint32_t periods = (millis() - score_changed) / score_period_ms;
         score_changed += periods * score_period_ms;
@@ -212,7 +246,7 @@ void game_screen_begin(lv_obj_t *configuration)
     lv_label_set_text(setup_label, "SETUP");
     lv_obj_center(setup_label);
     preferences_ready = preferences.begin("pinball-game", false);
-    high_score = preferences_ready ? preferences.getULong("high-score", 0) : 0;
+    high_score = preferences_ready ? preferences.getULong64("high-score64",preferences.getULong("high-score",0)) : 0;
     score_changed = millis();
     game_screen_set_values(0, 0, 0, false, false);
     game_screen_show(nullptr);

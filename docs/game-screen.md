@@ -4,6 +4,19 @@ The ESP32 boots into the **800 x 480 landscape game screen**, using the supplied
 `starwars_1_proof.pdf` artwork. The generated grayscale LVGL image lives in flash;
 it does not require an SD card or an image decoder dependency.
 
+The physical mounting is fixed with the **USB connector on the right**. The
+firmware permanently rotates the entire LVGL display by 180 degrees, including
+game, configuration and Wi-Fi screens. LVGL also rotates touch coordinates.
+Artwork and cutout coordinates below remain in logical 800 x 480 orientation;
+there is no user orientation setting. Physical orientation/touch alignment must
+be checked after installing this build.
+
+The USB-right build succeeded (1,599,081 program bytes; 98,316 static RAM bytes).
+Its local application image is
+`.local/esp32/pinball-esp32-usb-right-20261218.bin`. Use
+`npm run esp32:upload -- COM8` from the project folder to flash the verified
+build with its matching ESP32 bootloader and partitions. PY32 1.7 is unchanged.
+
 Hold **SETUP** in the lower-right corner continuously for **three seconds** to
 open the existing configuration screen. Releasing early or moving off the button
 cancels the hold. **Exit** returns to the game screen. Configuration widgets and
@@ -15,9 +28,13 @@ configuration button. The configuration status reports the result; the manual
 Assign Addresses button remains available if the ring was disconnected at boot.
 
 The upper-right window is a **START** button while no game is active. A tap
-starts the display's active-game state and invokes the registered game-start
-handler. During a game it is the Shoot Again indicator, rather than a second
-Start button. At game over it returns to START. The display then shows the last
+invokes the game-start handler. START is disabled for the first second of
+active play, then changes to **DONE**. Shoot Again appears above DONE when lit.
+DONE clears Shoot Again, runs BallDrain once and settles the bonus immediately.
+If a payout is in progress, DONE finishes it without starting another drain.
+It runs GameOver if the game is still active. Games without either handler
+can still end. The game rules control the ball counter. At game over the button
+returns to START. The display then shows the last
 game's score for two seconds, the high score for two seconds, and repeats.
 The bonus window is blank during the last-score phase and says **HIGH** during
 the high-score phase. During gameplay it resumes showing the 2x indicator.
@@ -58,9 +75,10 @@ bonusDoubler, shootAgain)` updates the displayed game values.
 `game_screen_set_active(false)` signals game over, records a new high score if
 appropriate, and starts the two-second display cycle. START resets the display
 score to zero and ball to one, preserving the displayed credits; credit handling
-belongs to the game-start handler. **The game JSON loader/execution engine is
-still a separate punch-list item; this screen does not yet run game rules or
-calculate scores.** The setup screen's LED, sensor, servo and update controls
+belongs to the game-start handler. The [saved-game runtime](game-runtime.md)
+now supplies that handler, scores and GameActive transitions from uploaded JSON.
+It keeps START disabled until the game and required playfield inputs are ready.
+The setup screen's LED, sensor, servo and update controls
 continue to operate.
 
 ## Save Hall Levels

@@ -2,6 +2,59 @@
 
 The ESP32-8048S070C V1.4 coordinator uses the Arduino ESP32 core 2.0.17 and the panel, touch, and LVGL libraries from Guition's 7-inch sample package. The coordinator screen and ring code live in the project repository.
 
+## ESP32 over-the-air updates
+
+**One-time USB installation.** Back up the machine game in the editor first.
+From the repository root with just the coordinator attached, run
+`node tools/esp32.mjs upload` for the verified USB build. To rebuild from source
+and flash instead, use `node tools/esp32.mjs flash --py32-build build/py32-hall-v1.7`.
+Append the serial port (for example `COM8`) if multiple boards are connected.
+Leave full-chip erase disabled. The initial USB upload must include the bootloader,
+partition table, OTA selection data and application. Copying just the application
+onto a machine with the old partition table cannot enable OTA.
+
+The Arduino board profile still uses the 3 MiB `huge_app` build limit. The sketch's
+[partitions.csv](../firmware/esp32/src/partitions.csv) overrides the partition table.
+On this 16 MiB board the original app stays at 0x10000 and the alternate app starts
+at 0x400000. NVS, OTA data, LittleFS (label `spiffs`) and coredump retain their
+addresses and sizes. The Node wrapper checks the generated table, application
+identifier, size and SHA-256 digest.
+
+**Wi-Fi test from 1.0.8 to 1.0.9**
+
+Use a receiver running 1.0.8 or newer. The original 1.0.0 receiver triggered
+the core 0 watchdog during a real upload. The corrected receiver reads only
+the remaining body bytes in each block and yields to the scheduler. Install
+the corrected receiver via USB first if running an older build.
+
+1. Confirm **ESP32 1.0.8 OTA** in SETUP, connect to Wi-Fi and return to SETUP.
+   Finish any game or ring update and stop monitoring.
+2. Tap **ESP32 1.0.8 OTA**. Open the displayed `http://<address>/update` on the
+   same trusted network. Enter the eight-digit code within two minutes.
+   Back cancels the code before an upload starts.
+3. Choose `.local/esp32/pinball-esp32-ota-1.0.9.bin` and press **Upload firmware**.
+   Use only a trusted ESP32 application. The code authorizes the upload over
+   plain HTTP. The image checks detect corruption and wrong targets, and do
+   not authenticate the firmware publisher. Keep this service off the internet.
+4. Keep power connected through verification and reboot. Reload the page if needed.
+   Check **ESP32 1.0.9 OTA** in SETUP and `/update/version` in the browser.
+   Check Wi-Fi reconnect, high score, saved game, ring and display after reboot.
+
+An interrupted transfer leaves the running slot selected. Reopen the OTA panel
+for a fresh code. On the first boot the application waits five seconds in the
+main loop before confirming the new image. A reset before confirmation allows
+the rollback-enabled bootloader to return to the previous image. This check
+does not verify the physical peripherals. Keep USB recovery available.
+
+For subsequent builds update the identity version in `coordinator_ota.cpp`,
+run `node tools/esp32.mjs build --py32-build build/py32-hall-v1.7` and select
+`.local/esp32/build-manual/LvglWidgets.ino.bin`. Reinstalling a compatible
+older version is allowed. Partition or bootloader changes still require USB.
+Updating the ESP32 leaves the PY32 nodes running their existing firmware.
+
+Host checks use `py tools/test-wifi-setup.py`, `py tools/test-coordinator-ota.py`
+and `node --test tools/esp32.test.mjs`.
+
 ## npm commands
 
 The firmware includes a compressed static Pinball Editor snapshot. See

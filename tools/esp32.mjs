@@ -13,6 +13,9 @@ const board =
   "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=huge_app";
 const sourceFiles = [
   "firmware/esp32/src/ring_ping.cpp",
+  "firmware/esp32/src/coordinator_ota.cpp",
+  "firmware/esp32/src/coordinator_ota.h",
+  "firmware/esp32/src/partitions.csv",
   "firmware/esp32/src/game_screen.cpp",
   "firmware/esp32/src/game_screen.h",
   "firmware/esp32/src/starwars_1_artwork.c",
@@ -21,6 +24,13 @@ const sourceFiles = [
   "firmware/esp32/src/wifi_settings.h",
   "firmware/esp32/src/web_assets.cpp",
   "firmware/esp32/src/web_assets.h",
+  "firmware/esp32/src/game_program.cpp",
+  "firmware/esp32/src/game_program.h",
+  "firmware/esp32/src/game_colors.h",
+  "firmware/esp32/src/game_runtime.cpp",
+  "firmware/esp32/src/game_runtime.h",
+  "firmware/esp32/src/game_storage.cpp",
+  "firmware/esp32/src/game_storage.h",
   "shared/protocol/ring_frame.h",
   "shared/protocol/firmware_update.h",
   "tools/prepare-esp32-demo.ps1",
@@ -100,6 +110,34 @@ export function selectPort(result) {
         : "No USB serial board found. Connect the ESP32 with a data USB cable, then run npm run esp32:ports.",
     );
   return unique[0];
+}
+
+// Arduino's huge_app profile supplies the size limit. The sketch must override
+// its single-slot table and retain the original machine's data partitions.
+export function verifyOtaBuild(output = build) {
+  const table = readFileSync(path.join(output, binaries[2]));
+  const layout = [
+    ["nvs", 1, 2, 0x9000, 0x5000],
+    ["otadata", 1, 0, 0xe000, 0x2000],
+    ["app0", 0, 16, 0x10000, 0x300000],
+    ["spiffs", 1, 130, 0x310000, 0xe0000],
+    ["coredump", 1, 3, 0x3f0000, 0x10000],
+    ["app1", 0, 17, 0x400000, 0x300000],
+  ];
+  layout.forEach(([name, type, subtype, offset, size], index) => {
+    const i = index * 32;
+    if (table.readUInt16LE(i) !== 0x50aa || table[i+2] !== type ||
+        table[i+3] !== subtype || table.readUInt32LE(i+4) !== offset ||
+        table.readUInt32LE(i+8) !== size ||
+        table.toString("ascii", i+12, i+28).split("\0")[0] !== name)
+      throw new Error("Unexpected ESP32 partition layout at " + name);
+  });
+  const app = readFileSync(path.join(output, binaries[0]));
+  if (app.length > 0x300000 || app[0] !== 0xe9 || app[23] !== 1 ||
+      app.toString("ascii", 288, 312).split("\0")[0] !== "PinballDriver-S3-OTA1" ||
+      !createHash("sha256").update(app.subarray(0, -32)).digest().equals(app.subarray(-32)))
+    throw new Error("Invalid Pinball Driver OTA application or digest");
+  return app.toString("ascii", 312, 320).split("\0")[0];
 }
 
 export function verifyManifest(manifest, directory = repo, output = build) {
@@ -215,6 +253,7 @@ export function main(args = process.argv.slice(2)) {
         );
       const header = path.join(local, sketchRelative, "py32_update_image.h");
       const manifest = {
+        version: verifyOtaBuild(),
         builtAt: new Date().toISOString(),
         board,
         sources: Object.fromEntries(
@@ -246,6 +285,7 @@ export function main(args = process.argv.slice(2)) {
         "No verified build record. Run npm run esp32:build first.",
       );
     verifyManifest(JSON.parse(readFileSync(filename, "utf8")));
+    verifyOtaBuild();
   }
   // Map only an unused drive and always remove the mapping owned by this run.
   execute("subst.exe", [drive, local]);

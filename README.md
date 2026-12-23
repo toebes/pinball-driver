@@ -4,7 +4,7 @@ Firmware project for four Puya PY32F002B nodes and an ESP32 coordinator in a pin
 
 ## Project status
 
-The ESP32 boots into a cardstock-aligned game screen, assigns ring addresses automatically, and provides configuration for LEDs, Hall monitoring, servos, firmware updates and Wi-Fi. It serves the full Pinball Editor over the local network. The Wi-Fi connection and styled editor have been verified on a display. PY32 application 1.6 adds saved Hall calibration; the first board set has been updated, with calibration power-cycle checks and the other set still pending. The game JSON execution engine remains a separate completion item.
+The ESP32 boots into a cardstock-aligned game screen, assigns ring addresses automatically, and provides configuration for LEDs, Hall monitoring, servos, firmware updates and Wi-Fi. It serves the full Pinball Editor over the local network. The Wi-Fi connection and styled editor have been verified on a display. Saved game upload and standalone execution are now implemented and built, pending physical-machine verification. PY32 1.7 adds the all-port sensor reports required by gameplay; the previously installed first set is at 1.6.
 
 See the [PY32 build](docs/py32-build.md), [ESP32 build](docs/esp32-build.md), and [ring protocol](shared/protocol/README.md).
 
@@ -17,6 +17,10 @@ game view; hold SETUP for three seconds to open configuration. PY32 application
 
 [Wi-Fi setup and the hosted editor](docs/wifi-editor.md) add saved network
 selection, startup reconnection, and a local web server serving Pinball Studio.
+
+[Game upload and execution](docs/game-runtime.md) connect **Machine → Send to
+machine** to persistent game storage, startup initialization, sensors, LEDs and
+the touchscreen. Install PY32 1.7 before testing playfield events.
 
 No Puya or Espressif SDK files are included. Obtain and verify the official device support files and their redistribution terms before adding them. Do not substitute startup code, memory maps, or peripheral headers from a different chip.
 
