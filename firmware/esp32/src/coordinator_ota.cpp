@@ -17,7 +17,7 @@ struct Identity {
     char version[8];
 };
 const Identity identity __attribute__((section(".rodata_custom_desc"), used)) =
-    {"PinballDriver-S3-OTA1", "1.0.14"};
+    {"PinballDriver-S3-OTA1", "1.0.16"};
 constexpr size_t identity_offset = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t)
                                    + sizeof(esp_app_desc_t);
 constexpr uint32_t window_ms = 120000;

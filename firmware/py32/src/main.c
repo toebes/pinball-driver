@@ -212,8 +212,15 @@ static bool configure_hall_adc(void)
     return false;
 }
 
+static uint32_t half_brightness(uint32_t grb)
+{
+    /* Halve each channel independently, rounding up to keep dim colors visible. */
+    return ((grb & 0xFEFEFEU) >> 1) + (grb & 0x010101U);
+}
+
 static bool show_led_color(size_t port, uint32_t grb)
 {
+    grb = half_brightness(grb);
     const uint32_t reset_mask = leds[port].pin << 16;
     uint32_t early_reset[24];
     for (size_t bit = 0; bit < 24; ++bit) {

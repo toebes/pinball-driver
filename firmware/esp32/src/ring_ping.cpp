@@ -541,6 +541,18 @@ void toggle_monitor(lv_event_t *)
     }
 }
 
+void exit_setup(lv_event_t *event)
+{
+    if (monitoring) {
+        toggle_monitor(event);
+        if (monitoring) {
+            lv_label_set_text(status_label, "Could not stop monitoring. Tap Exit to retry.");
+            return;
+        }
+    }
+    game_screen_show(event);
+}
+
 void refresh_servo_label(lv_event_t *)
 {
     lv_label_set_text_fmt(servo_label, "Servo %d",
@@ -778,7 +790,7 @@ void led_control_screen_begin()
     lv_obj_add_event_cb(servo_slider, refresh_servo_label, LV_EVENT_VALUE_CHANGED, nullptr);
     refresh_servo_label(nullptr);
     make_button(screen, "Set Servo", 425, 392, 140, send_servo_position);
-    make_button(screen, "Exit", 650, 392, 126, game_screen_show);
+    make_button(screen, "Exit", 650, 392, 126, exit_setup);
 
     status_label = lv_label_create(screen);
     lv_label_set_text(status_label, "Ready");

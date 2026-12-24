@@ -36,6 +36,14 @@ static void send_ring_frame(const uint8_t *frame,size_t count){assert(count==7);
 '''
 tests=r'''
 int main(void){
+    for(unsigned value=0;value<256;value++){
+        for(unsigned shift=0;shift<24;shift+=8){
+            assert(half_brightness(value<<shift)==(((value+1)/2)<<shift));
+        }
+    }
+    assert(half_brightness(0xffffff)==0x808080);
+    assert(half_brightness(0x0180ff)==0x014080);
+    puts("PASS: half brightness for all channel values and mixed colors");
     port_types[0]=RING_PORT_LED_HALL;hall_baseline_ready[0]=true;hall_ball_present[0]=true;
     port_types[1]=RING_PORT_LED_HALL;hall_ball_present[1]=true;
     port_types[2]=RING_PORT_LED;hall_baseline_ready[2]=true;hall_ball_present[2]=true;
@@ -89,6 +97,7 @@ def section(a,b):
     first=source.index(a)
     return source[first:source.index(b,first)]
 hall=section('enum {\n    HALL_PORT_COUNT','static const struct {')
+hall+=section('static uint32_t half_brightness','static bool show_led_color')
 hall+=section('static void track_hall_sample','static bool sample_hall_input')
 hall+='#define HALL_SETTINGS_BASE 0x08005200U\n#define PORT_SETTINGS_BASE 0x08005100U\n'
 hall+=section('/* Separate journal:', 'static bool hall_settings_valid')
