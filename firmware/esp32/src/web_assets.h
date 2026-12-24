@@ -13,6 +13,7 @@ struct WebAsset {
     const char *etag;
 };
 extern const WebAsset web_assets[];
+extern const char bundled_game[];
 extern const size_t web_asset_count;
 
 inline const WebAsset *find_web_asset(const char *path)

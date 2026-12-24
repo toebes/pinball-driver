@@ -139,6 +139,17 @@ void game_screen_set_ready(bool ready)
     game_ready=ready;refresh_game_state();
 }
 
+bool game_screen_reset_high_score()
+{
+    // A stored zero also overrides the legacy 32-bit score on restart.
+    if (!preferences_ready || preferences.putULong64("high-score64", 0) != sizeof high_score) {
+        return false;
+    }
+    high_score = 0;
+    refresh_game_state();
+    return true;
+}
+
 void game_screen_set_active(bool active)
 {
     if (game_active == active) {

@@ -15,6 +15,7 @@ work.mkdir(parents=True,exist_ok=True)
 #include <cstdio>
 #include <algorithm>
 static uint32_t test_now;
+static struct { void printf(const char *, ...) {} } Serial;
 inline uint32_t millis(){return test_now;}
 ''')
 (work/'lvgl.h').write_text('#pragma once\nstruct lv_obj_t {};struct lv_event_t {};\n')
@@ -114,7 +115,8 @@ int main(int argc,char **argv){
     std::string error;LittleFS.mounted=false;partition_data[0]=1;
     assert(!game_storage_begin(error) && LittleFS.formats==0);
     partition_data[0]=255;error.clear();assert(game_storage_begin(error) && LittleFS.formats==1);
-    game_runtime_begin();assert(!program && !ui_ready);
+    game_runtime_begin();assert(program && !ui_ready && active_json==bundled_game);
+    assert(program->hardware.size()==13 && program->hardware[0].port==0);
     uint32_t id;assert(game_runtime_submit(json.c_str(),json.size(),id,error));game_runtime_poll();
     assert(program && upload_state=="saved" && game_runtime_definition()==json);
     bring_up();start_callback();assert(program->active() && ui_active);
@@ -161,5 +163,5 @@ cjson=root/'.local/game-tests'
 exe=work/'runtime-test.exe'
 subprocess.run(['g++','-std=c++11','-DCJSON_HIDE_SYMBOLS','-I',str(work),'-I',str(root/'firmware/esp32/src'),
     '-I',str(root/'shared/protocol'),'-I',str(cjson),str(work/'runtime-test.cpp'),str(root/'firmware/esp32/src/game_program.cpp'),
-    str(cjson/'cJSON.o'),'-o',str(exe)],check=True)
+    str(root/'firmware/esp32/src/web_assets.cpp'),str(cjson/'cJSON.o'),'-o',str(exe)],check=True)
 subprocess.run([str(exe),str(root.parent/'PinballEditor/public/red-baron.game.json')],check=True)

@@ -32,6 +32,7 @@ int main(int argc,char **argv)
     for(cJSON *action=actions ? actions->child:nullptr;action && game.error.empty();action=action->next) {
         const char *type=cJSON_GetArrayItem(action,0)->valuestring;
         if(strcmp(type,"start")==0)game.start();
+        else if(strcmp(type,"done")==0)game.done();
         else if(strcmp(type,"color")==0) {
             const int object=game.object_index(cJSON_GetArrayItem(action,1)->valuestring);
             for(const auto &binding:game.hardware)if(binding.object==object && binding.led)

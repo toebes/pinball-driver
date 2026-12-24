@@ -136,7 +136,17 @@ int main()
     test_now=UINT32_MAX-1000; game_screen_set_active(true); game_screen_set_active(false);
     test_now=998; game_screen_poll(); assert(!showing_high);
     test_now=999; game_screen_poll(); assert(showing_high);
-    puts("PASS: navigation, hold cancellation/wrap, START, game state, 2-second score cycle/wrap, saved high score");
+    preferences_ready=false;
+    assert(!game_screen_reset_high_score() && high_score==400000 && test_high_score==400000);
+    preferences_ready=true;
+    assert(game_screen_reset_high_score() && high_score==0 && test_high_score==0);
+    assert(strcmp(score_label->text,"0")==0 && current_score==400000);
+    test_now+=2000; game_screen_poll(); assert(strcmp(score_label->text,"400000")==0);
+    game_screen_set_active(true);
+    game_screen_set_values(100,3,1,false,false);
+    game_screen_set_active(false);
+    assert(test_high_score==100);
+    puts("PASS: navigation, hold cancellation/wrap, START, game state, score cycle, high score save and reset");
 }
 '''
 (work / 'game-screen-test.cpp').write_text(harness)

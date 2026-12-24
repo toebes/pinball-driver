@@ -73,6 +73,57 @@ test("the supplied single-sensor bench game scores ten arrivals and ends",()=>{
   assert.equal(states.at(-1).ScoreCounter,1000);
   assert.equal(states.at(-1).GameActive,false);
 });
+test("Red Baron launches once, then requires points and excludes paid bonuses",()=>{
+  const game=JSON.parse(readFileSync(new URL("../docs/examples/red-baron.game.json",import.meta.url),"utf8"));
+  const ramp=["arrival","EntryRampRollover"];
+  const result=run(game,[["start"],ramp,["tick",100],ramp,["arrival","TopLaneLeftAdvRollover"],
+    ["tick",200],ramp,["tick",500],ramp,["arrival","MiddleCenterAdvRollover",6],
+    ["tick",600],ramp,["done"]]);
+  assert.equal(result.error,"");
+  const s=result.snapshots;
+  assert.deepEqual([1,2,4,9,10,12].map(i=>s[i].BallCounter),[0,1,1,2,2,2]);
+  assert.equal(s[10].BonusCounter,1000);
+  assert.equal(s[10].InternalCounter,s[9].InternalCounter+1);
+  assert.equal(s[13].ScoreCounter,3000);
+  assert.equal(s[13].GameActive,false);
+  assert.equal(s[9].BallStartScore,2000);
+  assert.equal(s[9].ScoreCounter,2000);
+  game.Rollovers.LeftPropeller="ScoreCounter.Add(1);";
+  const full=run(game,[["start"],ramp,...Array.from({length:5},(_,i)=>
+    [["tick",100*(i+1)],["arrival","LeftPropeller"],ramp]).flat()]);
+  assert.equal(full.error,"");
+  assert.equal(full.snapshots.at(-1).ScoreCounter,5);
+  assert.equal(full.snapshots.at(-1).GameActive,false);
+  assert.equal(full.snapshots.at(-4).BonusDoubler,true);
+  const extra=run(game,[["start"],ramp,...["ARollover","CRollover","ERollover","ExtraBallWhenLit"].map(n=>["arrival",n]),
+    ["tick",100],ramp,["tick",200],ramp]);
+  assert.equal(extra.error,"");
+  assert.equal(extra.snapshots[6].ShootAgain,true);
+  assert.equal(extra.snapshots.at(-1).ShootAgain,false);
+  assert.equal(extra.snapshots.at(-1).BallCounter,1);
+});
+test("Red Baron flashes every lit sensor without changing the rollover result",()=>{
+  const game=JSON.parse(readFileSync(new URL("../docs/examples/red-baron.game.json",import.meta.url),"utf8"));
+  const sensors=game.bindings.hardware.filter(binding=>binding.kind==="sensorLed");
+  const ports=["EntryRampRollover","ExtraBallWhenLit","Ramp500Rollover","ARollover",
+    "CRollover","ERollover","MiddleCenterAdvRollover","TopCenterAdvRollover","TopLaneLeftAdvRollover",
+    "TopLaneRightAdvRollover","BottomLaneLeftAdvRollover","LeftPropeller","RightPropeller"];
+  assert.deepEqual(game.bindings.hardware.map(b=>[b.port,b.name]),ports.map((name,i)=>[i,name]));
+  assert.equal(sensors.length,12);
+  for(const {name} of sensors){
+    const baseline=structuredClone(game);
+    const flash=name+'.Show("Detected");';
+    assert.ok(game.Rollovers[name].endsWith(flash),name);
+    baseline.Rollovers[name]=game.Rollovers[name].slice(0,-flash.length);
+    const color=["color",name];
+    const actions=[["start"],["arrival",name],color,["tick",99],color,["tick",100],color];
+    const actual=run(game,actions), expected=run(baseline,actions);
+    assert.equal(actual.error,"",name);
+    assert.equal(expected.error,"",name);
+    assert.deepEqual(actual.snapshots,expected.snapshots,name);
+    assert.deepEqual(actual.colors,[0x008000,0x008000,expected.colors[2]],name);
+  }
+});
 test("Detected preserves sensor state, restarts and yields to later commands",()=>{
   const game=structuredClone(sample);
   game.Rollovers.ARollover='ARollover.Show("Detected");';

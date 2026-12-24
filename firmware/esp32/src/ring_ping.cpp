@@ -608,6 +608,26 @@ lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord
     return button;
 }
 
+void confirm_score_reset(lv_event_t *event)
+{
+    lv_obj_t *dialog = lv_event_get_current_target(event);
+    if (lv_msgbox_get_active_btn(dialog) == 1) {
+        lv_label_set_text(status_label, game_screen_reset_high_score()
+            ? "High score reset to 0" : "Could not save high score reset");
+    }
+    lv_msgbox_close(dialog);
+}
+
+void request_score_reset(lv_event_t *)
+{
+    static const char *choices[] = {"Cancel", "Reset", ""};
+    lv_obj_t *dialog = lv_msgbox_create(nullptr, "Reset high score?",
+        "Clear the saved high score on this board? The current score will stay the same.",
+        choices, false);
+    lv_obj_add_event_cb(dialog, confirm_score_reset, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_center(dialog);
+}
+
 void open_ota(lv_event_t *)
 {
     if (!wifi_ota_enabled()) {
@@ -677,7 +697,10 @@ void led_control_screen_begin()
 #if LV_FONT_MONTSERRAT_24
     lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
 #endif
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 21);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, -30, 7);
+    lv_obj_t *version = lv_label_create(screen);
+    lv_label_set_text_fmt(version, "ESP32 v%s", coordinator_version());
+    lv_obj_align(version, LV_ALIGN_TOP_MID, -30, 38);
 
     node_selector = lv_dropdown_create(screen);
     lv_dropdown_set_options(node_selector, "Node 1\nNode 2\nNode 3\nNode 4");
@@ -727,6 +750,7 @@ void led_control_screen_begin()
                             reinterpret_cast<void *>(i));
     }
     make_button(screen, "Set LED", 44, 351, 132, send_color);
+    make_button(screen, "Reset High Score", 190, 351, 200, request_score_reset);
 
     lv_obj_t *hall_title = lv_label_create(screen);
     lv_label_set_text(hall_title, "Hall Effect Sensor");

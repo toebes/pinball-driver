@@ -9,6 +9,8 @@
 #include "game_runtime.h"
 #include "game_program.h"
 #include "game_storage.h"
+#include "web_assets.h"
+#include "firmware_update.h"
 #include "game_screen.h"
 #include "ring_frame.h"
 
@@ -189,6 +191,15 @@ void configure_hardware(uint32_t now)
 }
 }
 
+// Only supersede the two known pre-13-port saves. Keep user uploads and
+// both LittleFS records intact until the next explicit Studio save.
+static bool legacy_red_baron(const std::string &json, uint32_t sequence)
+{
+    const uint32_t crc=firmware_crc32(reinterpret_cast<const uint8_t *>(json.data()),json.size());
+    return (sequence==1 && json.size()==6668 && crc==3492098792U) ||
+           (sequence==2 && json.size()==6749 && crc==2645856473U);
+}
+
 void game_runtime_begin()
 {
     mutex=xSemaphoreCreateMutex();
@@ -202,6 +213,12 @@ void game_runtime_begin()
         bool valid[2]={game_storage_read(0,sequences[0],definitions[0]),game_storage_read(1,sequences[1],definitions[1])};
         unsigned first=valid[1] && (!valid[0] || sequences[1]-sequences[0]<UINT32_MAX/2U) ? 1:0;
         if (valid[first]) {active_slot=first;saved_sequence=sequences[first];}
+        if (!valid[first] || legacy_red_baron(definitions[first],saved_sequence)) {
+            definitions[first]=bundled_game;
+            valid[first]=true;
+            Serial.printf("Bundled Red Baron CRC %08lx\n",static_cast<unsigned long>(
+                firmware_crc32(reinterpret_cast<const uint8_t *>(bundled_game),definitions[first].size())));
+        }
         for (unsigned attempt=0;attempt<2 && !program;++attempt) {
             const unsigned slot=first^attempt;
             if (!valid[slot]) continue;

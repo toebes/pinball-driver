@@ -44,6 +44,11 @@ record is reached. Erasing ESP32 settings clears the record. Current game state
 and the last game's score are not saved across restarts. If Preferences cannot
 be opened, the high score remains available in RAM for that session.
 
+The Setup header shows the running ESP32 firmware version. The Update button
+shows the embedded PY32 version. Choose **Reset High Score** and confirm
+**Reset** to clear the saved record on this board. The current score stays
+unchanged and a game in progress can set a new record when it ends.
+
 ## Cardstock layout
 
 Coordinates are pixels from the upper-left corner; dimensions include the full

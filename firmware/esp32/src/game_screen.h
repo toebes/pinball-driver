@@ -7,6 +7,7 @@
 void game_screen_begin(lv_obj_t *configuration);
 void game_screen_show(lv_event_t *event);
 void game_screen_poll();
+bool game_screen_reset_high_score();
 /* Game engine hooks: START invokes the callback; game over calls set_active(false). */
 void game_screen_set_start_handler(void (*handler)());
 void game_screen_set_done_handler(void (*handler)());
