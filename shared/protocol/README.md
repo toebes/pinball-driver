@@ -57,9 +57,11 @@ continues to return the selected port's scaled ADC reading separately.
 ## Save Hall calibration (`CMD_SAVE_HALL`, 8)
 
 Application 1.6+ accepts this command from coordinator 0, addressed to one
-assigned node. It has one payload byte: `0` requests saving all six learned
-no-ball baselines and the current detection/release levels. It does not sample
-the current magnetic field as a replacement baseline.
+assigned node. Payload `0` saves all six no-ball baselines. Versions 1.6 and
+1.7 store the previously learned values. Version 1.8 averages 32 fresh ADC
+samples per port with the playfield empty. A verified save replaces the live
+baselines and clears presence and pending changes. Sampling failure returns
+status 2. Sampling and write failures leave the live calibration unchanged.
 
 The addressed node replies to coordinator 0 using command 8, TTL 5, and one
 status byte: `1` means saved and verified, `2` means one or more baselines are
@@ -83,7 +85,9 @@ The newest valid record is restored before sampling, including across sequence
 wrap. Baselines are not relearned at boot when a compatible saved record exists.
 A CRC failure or interrupted write falls back to the other valid record;
 without one, the original eight-sample startup calibration runs. Records must
-match the firmware's current detection/release constants (32 / 16 ADC counts).
+match the firmware's detection/release constants (32 / 16 through 1.7,
+24 / 12 in 1.8). Version 1.8 detects downward changes only and requires two
+consecutive qualifying scans for either transition.
 Ring application updates preserve these pages; full chip erasure clears them.
 
 ## Address assignment (`CMD_SET_ADDRESS`)

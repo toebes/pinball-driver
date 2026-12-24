@@ -22,8 +22,9 @@ volatile uint32_t heartbeat_count;
 enum {
     HALL_PORT_COUNT = 6,
     HALL_BASELINE_SAMPLES = 8,
-    HALL_DETECT_COUNTS = 32,
-    HALL_RELEASE_COUNTS = 16
+    HALL_CALIBRATION_SAMPLES = 32,
+    HALL_DETECT_COUNTS = 24,
+    HALL_RELEASE_COUNTS = 12
 };
 enum { PORT_IDLE_TIMEOUT_MS = 1000, PORT_IDLE_STEP_MS = 500 };
 enum { SERVO_FRAME_US = 20000, SERVO_CENTER_US = 1500, SERVO_SPAN_US = 500 };
@@ -33,6 +34,7 @@ volatile bool hall_baseline_ready[HALL_PORT_COUNT];
 volatile bool hall_ball_present[HALL_PORT_COUNT];
 static uint32_t hall_baseline_sum[HALL_PORT_COUNT];
 static uint8_t hall_sample_count[HALL_PORT_COUNT];
+static bool hall_change_pending[HALL_PORT_COUNT];
 
 static const struct {
     GPIO_TypeDef *gpio;
@@ -243,14 +245,14 @@ static void track_hall_sample(size_t port, uint16_t sample)
         return;
     }
 
-    const uint32_t baseline = hall_baseline[port];
-    const uint32_t deviation = sample >= baseline ? sample - baseline : baseline - sample;
-    if (hall_ball_present[port]) {
-        if (deviation <= HALL_RELEASE_COUNTS) {
-            hall_ball_present[port] = false;
-        }
-    } else if (baseline != 0U && deviation >= HALL_DETECT_COUNTS) {
-        hall_ball_present[port] = true;
+    const int drop = (int)hall_baseline[port] - sample;
+    const bool present = hall_ball_present[port];
+    const bool change = present ? drop <= HALL_RELEASE_COUNTS : drop >= HALL_DETECT_COUNTS;
+    if (change && hall_change_pending[port]) {
+        hall_ball_present[port] = !present;
+        hall_change_pending[port] = false;
+    } else {
+        hall_change_pending[port] = change;
     }
 }
 
@@ -294,6 +296,8 @@ static void scan_hall_inputs(void)
             if (port_types[port] == RING_PORT_LED_HALL && !led_overridden[port]) {
                 port_colors[port] = hall_ball_present[port] ? 0x190000U : 0x000300U;
             }
+        } else {
+            hall_change_pending[port] = false;
         }
     }
 }
@@ -590,11 +594,22 @@ static uint8_t save_hall_settings(void)
     hall_settings_t record = { .magic = 0x48414C31U,
         .sequence = hall_settings_sequence + 1U,
         .detect = HALL_DETECT_COUNTS, .release = HALL_RELEASE_COUNTS };
-    for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
-        if (!hall_baseline_ready[i]) {
-            return RING_HALL_NOT_READY;
+    if (!hall_adc_ready) {
+        return RING_HALL_NOT_READY;
+    }
+    uint32_t sums[HALL_PORT_COUNT] = {0};
+    for (unsigned round = 0; round < HALL_CALIBRATION_SAMPLES; ++round) {
+        for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
+            uint16_t sample;
+            if (!sample_hall_input(i, &sample)) {
+                return RING_HALL_NOT_READY;
+            }
+            sums[i] += sample;
         }
-        record.baseline[i] = hall_baseline[i];
+    }
+    for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
+        record.baseline[i] = (uint16_t)((sums[i] + HALL_CALIBRATION_SAMPLES / 2U) /
+                                      HALL_CALIBRATION_SAMPLES);
     }
     record.crc = firmware_crc32((const uint8_t *)&record, offsetof(hall_settings_t, crc));
     const uint32_t page = HALL_SETTINGS_BASE + (hall_settings_sequence & 1U) * 128U;
@@ -602,6 +617,12 @@ static uint8_t save_hall_settings(void)
         return RING_HALL_WRITE_FAILED;
     }
     hall_settings_sequence = record.sequence;
+    for (size_t i = 0; i < HALL_PORT_COUNT; ++i) {
+        hall_baseline[i] = record.baseline[i];
+        hall_baseline_ready[i] = true;
+        hall_ball_present[i] = false;
+        hall_change_pending[i] = false;
+    }
     return RING_HALL_SAVED;
 }
 

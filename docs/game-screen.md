@@ -92,10 +92,12 @@ continue to operate.
    the sensors**. Let its initial eight samples per port establish the no-ball
    baseline. Check the monitored readings before saving.
 2. Assign addresses and select the node in configuration.
-3. Tap **Save Hall Levels**. Wait for the node's success message before removing
+3. On PY32 1.8, clear all six sensors on the selected node of balls before
+   tapping **Save Hall Levels**. It averages 32 fresh readings per port.
+   Wait for the node's success message before removing
    power. Repeat for each installed node.
 4. Restart with a ball on a sensor and verify detection against its saved
-   baseline. Saving stores the learned baseline, not the instantaneous reading.
+   baseline. Do not save again while a ball is present.
 
 Application **1.6** adds command **8**, a unicast request with one payload byte
 `0`. Its reply contains status `1` (saved), `2` (not calibrated yet), or `3`
@@ -103,16 +105,17 @@ Application **1.6** adds command **8**, a unicast request with one payload byte
 older applications do not implement this command.
 
 The record stores six 12-bit ADC baselines and the current detection/release
-levels (32 / 16 ADC counts). There are no sensitivity sliders yet. Two alternating
+levels (24 / 12 raw ADC counts in 1.8). There are no sensitivity sliders yet. Two alternating
 128-byte flash pages at `0x08005200` and `0x08005280` hold versioned records with
 a sequence number and CRC-32. A failed write leaves the preceding valid record
 available. Firmware updates preserve these pages. Erasing the entire chip clears
 calibration. Without a valid compatible record, startup calibration is used.
 Changing the detection/release constants invalidates older calibration records.
 
-An explicit recalibration/reset command and adjustable sensitivity controls are
-not part of this change. Relocating a sensor after saving requires fresh
-calibration; do not save a baseline initially learned with a ball present.
+After upgrading from 1.7, recalibrate each node with an empty playfield.
+The old 32 / 16 records are incompatible. Two consecutive samples at least
+24 counts below baseline indicate a ball. Two consecutive readings at or above
+baseline minus 12 clear it. The monitor shows rounded 0–255 values.
 
 ## Build and checks
 

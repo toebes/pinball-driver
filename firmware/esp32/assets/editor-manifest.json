@@ -135,8 +135,8 @@
   {
     "path": "/red-baron.game.json",
     "mime": "application/json",
-    "sha256": "6e868147e8a3085dacdf71c79a2c6d80226d7a814d8cabbbe9e89da465f2fcd5",
-    "originalBytes": 9216,
-    "compressedBytes": 1472
+    "sha256": "898a35ea8ae4449ae0618dd28369ba559e82a2124634664f2db359755240cd65",
+    "originalBytes": 9043,
+    "compressedBytes": 1474
   }
 ]

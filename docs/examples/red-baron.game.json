@@ -8,19 +8,18 @@
     "BonusCounter",
     "InternalCounter",
     "MatchValue",
-    "BallStartScore"
+    "BallStartScore",
+    "RampValue"
   ],
   "Indicators": [
     "GameActive",
     "ShootAgain",
     "BonusDoubler",
-    "ThousandWhenLit",
-    "RampSpecialWhenLit",
-    "Ramp5000WhenLit"
+    "ThousandWhenLit"
   ],
   "Rollovers": {
     "ExtraBallWhenLit": "if  ExtraBallWhenLit.Equals(On) {\n        ShootAgain.On();\n    }\nExtraBallWhenLit.Show(\"Detected\");",
-    "Ramp500Rollover": "if RampSpecialWhenLit.Equals(On) {\n    GameCounter.Add(1);\n} else if Ramp5000WhenLit.Equals(On) {\n    ScoreCounter.Add(5000);\n    Ramp5000WhenLit.Off();\n    RampSpecialWhenLit.On();\n    Ramp500Rollover.Show(\"Special\");\n} else {\n    ScoreCounter.Add(500);\n    Ramp5000WhenLit.On();\n    Ramp500Rollover.Show(\"5000\");\n}\nRamp500Rollover.Show(\"Detected\");",
+    "Ramp500Rollover": "ScoreCounter.Add(RampValue.Get());\nif RampValue.Equals(500) {\n    RampValue.Set(1000);\n    Ramp500Rollover.Show(\"1000\");\n} else if RampValue.Equals(1000) {\n    RampValue.Set(250);\n    Ramp500Rollover.Show(\"250\");\n} else {\n    ResetRamp.Run();\n}\nRamp500Rollover.Show(\"Detected\");",
     "ARollover": "if ARollover.Equals(Off) {\n         ScoreCounter.Add(1000);\n         ARollover.On();\n         ACE.Run();\n      }\nARollover.Show(\"Detected\");",
     "CRollover": "if CRollover.Equals(Off) {\n         ScoreCounter.Add(1000);\n         CRollover.On();\n         ACE.Run();\n       }\nCRollover.Show(\"Detected\");",
     "ERollover": "if ERollover.Equals(Off) {\n         ScoreCounter.Add(1000);\n         ERollover.On();\n         ACE.Run();\n       }\nERollover.Show(\"Detected\");",
@@ -38,10 +37,11 @@
     "on-ACE": "if ARollover.Equals(On) \n            if CRollover.Equals(On)\n               if ERollover.Equals(On)\n              { \n                  ExtraBallWhenLit.On();\n                  ARollover.Off();\n                  CRollover.Off();\n                  ERollover.Off();\n                }",
     "on-PowerOn": "InternalCounter.Set(Random(0,9));\nScoreCounter.setMatch(ReplayAward);\nScoreCounter.setMinMatch(100000);\nScoreCounter.setMatchDigits(4,5);\nScoreCounter.addMatchValue(1);\nScoreCounter.addMatchValue(35);\nScoreCounter.addMatchValue(63);",
     "on-GameOver": "if GameActive.Equals(On) {\n          GameActive.Off();\n     MatchValue.Set(Random(0,9));\n     if MatchValue.Equals(ScoreCounter.GetDigits(2,2)) {\n         GameCounter.Add(1);\n     }\n      }",
-    "on-GameStart": "GameActive.Off();\n      if GameCounter.Equals(0) {\n          GameCounter.Set(1);\n       }\n      GameCounter.Add(-1);\n      BonusCounter.LimitTo(19000);\n      ScoreCounter.Set(0);\n      BonusCounter.Set(0);\n      BonusDoubler.Off();\n      ARollover.Off();\n      CRollover.Off();\n      ERollover.Off();\n      ShootAgain.Off();\n      BallCounter.Set(0);\n      BallStartScore.Set(0);\n      CheckInternalCounter.Run();\n      ExtraBallWhenLit.Off();\n      RampSpecialWhenLit.Off();\n      Ramp5000WhenLit.Off();\n      Ramp500Rollover.Show(\"500\");\n      GameActive.On();",
+    "on-GameStart": "GameActive.Off();\n      if GameCounter.Equals(0) {\n          GameCounter.Set(1);\n       }\n      GameCounter.Add(-1);\n      BonusCounter.LimitTo(19000);\n      ScoreCounter.Set(0);\n      BonusCounter.Set(0);\n      BonusDoubler.Off();\n      ARollover.Off();\n      CRollover.Off();\n      ERollover.Off();\n      ShootAgain.Off();\n      BallCounter.Set(0);\n      BallStartScore.Set(0);\n      CheckInternalCounter.Run();\n      ExtraBallWhenLit.Off();\n      ResetRamp.Run();\n      GameActive.On();",
     "on-CheckInternalCounter": "if InternalCounter.Equals(10) {\n         InternalCounter.Set(0);\n     }\n      if InternalCounter.Equals(0) {\n         ThousandWhenLit.On();\n      }  \n      else if InternalCounter.Equals(4) {\n         ThousandWhenLit.On();\n      }\n      else if InternalCounter.Equals(8) {\n         ThousandWhenLit.On();\n     }\n    else {\n         ThousandWhenLit.Off();\n     }\n\nif ThousandWhenLit.Equals(On) {\n    LeftPropeller.On();\n    RightPropeller.On();\n} else {\n    LeftPropeller.Off();\n    RightPropeller.Off();\n}",
     "on-ReplayAward": "GameCounter.Add(1);",
-    "on-AdvanceBall": "if BonusDoubler.Equals(On) {\n    BonusCounter.AddBonus(ScoreCounter, 1000, 250, 2);\n} else {\n    BonusCounter.AddBonus(ScoreCounter, 1000, 250);\n}\nBallStartScore.Set(ScoreCounter.Get());\nBonusDoubler.Off();\n\nARollover.Off();\nCRollover.Off();\nERollover.Off();\nExtraBallWhenLit.Off();\nRampSpecialWhenLit.Off();\nRamp5000WhenLit.Off();\nRamp500Rollover.Show(\"500\");\n\nif ShootAgain.Equals(Off)\n    BallCounter.Add(1);\n\nShootAgain.Off();\nif BallCounter.Equals(5) {\n    BonusDoubler.On();\n}\nif BallCounter.Equals(6) {\n    GameOver.Run();\n}"
+    "on-AdvanceBall": "if BonusDoubler.Equals(On) {\n    BonusCounter.AddBonus(ScoreCounter, 1000, 250, 2);\n} else {\n    BonusCounter.AddBonus(ScoreCounter, 1000, 250);\n}\nBallStartScore.Set(ScoreCounter.Get());\nBonusDoubler.Off();\n\nARollover.Off();\nCRollover.Off();\nERollover.Off();\nExtraBallWhenLit.Off();\nResetRamp.Run();\n\nif ShootAgain.Equals(Off)\n    BallCounter.Add(1);\n\nShootAgain.Off();\nif BallCounter.Equals(5) {\n    BonusDoubler.On();\n}\nif BallCounter.Equals(6) {\n    GameOver.Run();\n}",
+    "on-ResetRamp": "RampValue.Set(500);\nRamp500Rollover.Show(\"500\");"
   },
   "bindings": {
     "hardware": [
@@ -68,11 +68,11 @@
         "kind": "sensorLed",
         "activation": "ballArrival",
         "modes": {
-          "500": "Lime",
-          "5000": "Blue",
+          "250": "Blue",
+          "500": "Green",
+          "1000": "Yellow",
           "On": "White",
           "Off": "Black",
-          "Special": "Red",
           "Detected": "Green"
         }
       },

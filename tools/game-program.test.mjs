@@ -73,6 +73,20 @@ test("the supplied single-sensor bench game scores ten arrivals and ends",()=>{
   assert.equal(states.at(-1).ScoreCounter,1000);
   assert.equal(states.at(-1).GameActive,false);
 });
+test("Red Baron ramp repeats green, yellow, blue without awarding credits",()=>{
+  const game=JSON.parse(readFileSync(new URL("../docs/examples/red-baron.game.json",import.meta.url),"utf8"));
+  const ramp=["arrival","Ramp500Rollover"], color=["color","Ramp500Rollover"];
+  const entry=["arrival","EntryRampRollover"];
+  const result=run(game,[["start"],entry,color,...Array.from({length:7},(_,i)=>
+    [ramp,["tick",100*(i+1)],color]).flat(),entry,color]);
+  assert.equal(result.error,"");
+  const green=0x008000,yellow=0xffff00,blue=0x0000ff;
+  assert.deepEqual(result.colors,[green,yellow,blue,green,yellow,blue,green,yellow,green]);
+  assert.deepEqual(result.snapshots.filter((_,i)=>i>=4 && i<=22 && (i-4)%3===0)
+    .map(s=>s.ScoreCounter),[500,1500,1750,2250,3250,3500,4000]);
+  assert.ok(result.snapshots.slice(1).every(s=>s.GameCounter===result.snapshots[1].GameCounter));
+  assert.equal(result.snapshots.at(-1).RampValue,500);
+});
 test("Red Baron launches once, then requires points and excludes paid bonuses",()=>{
   const game=JSON.parse(readFileSync(new URL("../docs/examples/red-baron.game.json",import.meta.url),"utf8"));
   const ramp=["arrival","EntryRampRollover"];

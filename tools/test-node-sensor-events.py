@@ -16,9 +16,19 @@ prefix=r'''
 #include <assert.h>
 #include <stdio.h>
 #include "ring_frame.h"
-enum {HALL_PORT_COUNT=6};
+#include "firmware_update.h"
 static uint8_t port_types[6],game_reported_mask,node_address=1;
-static bool hall_baseline_ready[6],hall_ball_present[6];
+static bool hall_adc_ready,write_ok;
+static unsigned conversions,fail_at;
+static bool sample_hall_input(size_t port,uint16_t *sample){
+    assert(port==conversions%6);
+    *sample=640+port*16+(conversions/6>=16);
+    return ++conversions!=fail_at;
+}
+static bool write_update_page(uint32_t page,const void *record,size_t size){
+    assert(page==0x08005200 && size==28 && record);
+    return write_ok;
+}
 static uint32_t last_game_sensor_report;
 static uint8_t output[7];
 static unsigned sends;
@@ -39,9 +49,51 @@ int main(void){
     last_game_sensor_report=UINT32_MAX-100;report_game_sensors(25);assert(sends==4);
     report_game_sensors(151);assert(sends==5);
     puts("PASS: node mask/type/readiness, change reports, heartbeat, CRC and timer wrap");
+    hall_baseline[1]=999;
+    hall_change_pending[1]=true;
+    assert(save_hall_settings()==RING_HALL_NOT_READY);
+    hall_adc_ready=true;fail_at=100;
+    assert(save_hall_settings()==RING_HALL_NOT_READY && hall_baseline[1]==999);
+    conversions=fail_at=0;
+    assert(save_hall_settings()==RING_HALL_WRITE_FAILED && hall_ball_present[1]);
+    assert(hall_settings_sequence==0 && hall_baseline[1]==999);
+    conversions=0;write_ok=true;
+    assert(save_hall_settings()==RING_HALL_SAVED && conversions==192);
+    for(unsigned i=0;i<6;i++){
+        assert(hall_baseline_ready[i] && hall_baseline[i]==641+i*16);
+        assert(!hall_ball_present[i] && !hall_change_pending[i]);
+    }
+    // Representative raw counts for the midpoints of the 13 displayed ranges.
+    const unsigned empty[]={44,49,48,47,46,54,39,45,35,58,57,55,54};
+    const unsigned half[]={0,1,1,1,1,0,1,0,1,1,1,1,1};
+    const unsigned ball[]={42,47,46,45,44,52,37,42,33,56,55,54,52};
+    for(unsigned i=0;i<13;i++){
+        hall_baseline[0]=empty[i]*16+half[i]*8;
+        track_hall_sample(0,ball[i]*16);assert(!hall_ball_present[0]);
+        track_hall_sample(0,ball[i]*16);assert(hall_ball_present[0]);
+        track_hall_sample(0,empty[i]*16);assert(hall_ball_present[0]);
+        track_hall_sample(0,empty[i]*16);assert(!hall_ball_present[0]);
+    }
+    hall_baseline[0]=640;
+    track_hall_sample(0,700);track_hall_sample(0,700);assert(!hall_ball_present[0]);
+    track_hall_sample(0,616);track_hall_sample(0,617);
+    track_hall_sample(0,616);assert(!hall_ball_present[0]);
+    track_hall_sample(0,616);assert(hall_ball_present[0]);
+    track_hall_sample(0,628);track_hall_sample(0,627);
+    track_hall_sample(0,628);assert(hall_ball_present[0]);
+    track_hall_sample(0,628);assert(!hall_ball_present[0]);
+    puts("PASS: fresh calibration, failure recovery, two-sample thresholds, 13 representative drops");
 }
 '''
-file=work/'node-events.c';file.write_text(prefix+source[start:end]+tests)
+def section(a,b):
+    first=source.index(a)
+    return source[first:source.index(b,first)]
+hall=section('enum {\n    HALL_PORT_COUNT','static const struct {')
+hall+=section('static void track_hall_sample','static bool sample_hall_input')
+hall+='#define HALL_SETTINGS_BASE 0x08005200U\n#define PORT_SETTINGS_BASE 0x08005100U\n'
+hall+=section('/* Separate journal:', 'static bool hall_settings_valid')
+hall+=section('static uint8_t save_hall_settings','static bool save_port_type')
+file=work/'node-events.c';file.write_text(prefix+hall+source[start:end]+tests)
 exe=work/'node-events.exe'
 subprocess.run(['gcc','-std=c11','-Wall','-Wextra','-I',str(root/'shared/protocol'),str(file),'-o',str(exe)],check=True)
 subprocess.run([str(exe)],check=True)
