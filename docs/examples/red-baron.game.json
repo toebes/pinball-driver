@@ -49,7 +49,8 @@
         "port": 0,
         "name": "EntryRampRollover",
         "kind": "sensor",
-        "activation": "ballArrival"
+        "activation": "ballArrival",
+        "location": "L1"
       },
       {
         "port": 1,
@@ -60,7 +61,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "J9"
       },
       {
         "port": 2,
@@ -74,7 +76,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "B8"
       },
       {
         "port": 3,
@@ -85,7 +88,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "B2"
       },
       {
         "port": 4,
@@ -96,7 +100,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "F2"
       },
       {
         "port": 5,
@@ -107,7 +112,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "I2"
       },
       {
         "port": 6,
@@ -118,7 +124,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "F7"
       },
       {
         "port": 7,
@@ -129,7 +136,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "D3"
       },
       {
         "port": 8,
@@ -140,7 +148,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "B5"
       },
       {
         "port": 9,
@@ -151,7 +160,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "K4"
       },
       {
         "port": 10,
@@ -162,7 +172,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "A7"
       },
       {
         "port": 11,
@@ -173,7 +184,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "F5"
       },
       {
         "port": 12,
@@ -184,7 +196,8 @@
           "On": "White",
           "Off": "Black",
           "Detected": "Green"
-        }
+        },
+        "location": "I6"
       }
     ],
     "display": [
@@ -219,6 +232,7 @@
         "activate": "GameStart",
         "enabledWhen": "gameInactive"
       }
-    ]
+    ],
+    "hardwarePortCount": 17
   }
 }
